@@ -1,0 +1,4 @@
+instance	threads	raw_lp	raw_lp_sec	raw_mip_dual	raw_mip_primal	raw_mip_sec	raw_mip_nodes	raw_mip_status	zg_cuts	zg_root_lp	zg_sep_sec	zg_mip_rows	zg_mip_dual	zg_mip_primal_ceiling	zg_mip_sec	zg_mip_nodes	zg_mip_status	zg_full_pool_viol
+gsvm2rl9	4	342.654576	0.02	1709.177023	7859.889305	300.1	60645	kTimeLimit	3325	4480.525869	33.9	3325	4944.958326	5551.948052	217.6	5635	kTimeLimit	0
+gsvm2rl11	4	916.366612	0.21	4366.953294	19183.543737	300.1	7709	kTimeLimit	4968	16161.725268	110.0	4968	16634.851576	16937.866556	360.1	481	kTimeLimit	0
+gsvm2rl12	4	1.000000	0.24	1.535804	23.889637	300.2	21620	kTimeLimit	5357	10.846111	119.6	5357	11.309092	12.679184	360.4	113	kTimeLimit	0

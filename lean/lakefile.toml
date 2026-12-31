@@ -1,0 +1,9 @@
+name = "gsvm2rl"
+version = "1.0.0"
+defaultTargets = ["Gsvm2rl"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "Gsvm2rl"
