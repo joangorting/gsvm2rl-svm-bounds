@@ -1727,4 +1727,2049 @@ theorem junk_model_violates_unbalanced_cut :
     simp [toyInst, junkCut, sumQ, Q.eqv, Q.add, Q.mul, Q.neg, Q.zero, Q.one] at hy0
   · unfold Q.le; decide
 
+
+
+/-! ### 6. v2.0.0 Low-Rank Box-Partition, Convex-Envelope, Rank-Residual Absorption, and Exact Closure -/
+
+def Q.lt (a b : Q) : Prop := a.n * b.d < b.n * a.d
+
+def Q.max (a b : Q) : Q :=
+  if a.n * b.d ≤ b.n * a.d then b else a
+
+theorem q_le_total (a b : Q) : Q.le a b ∨ Q.le b a :=
+  Int.le_total (a.n * b.d) (b.n * a.d)
+
+theorem q_lt_irrefl (a : Q) : ¬ Q.lt a a := by
+  unfold Q.lt; omega
+
+theorem q_not_le_of_lt (a b : Q) (h : Q.lt a b) : ¬ Q.le b a := by
+  unfold Q.lt Q.le at *; omega
+
+theorem q_le_of_lt (a b : Q) (h : Q.lt a b) : Q.le a b := by
+  unfold Q.lt Q.le at *; omega
+
+theorem q_max_ge_left (a b : Q) : Q.le a (Q.max a b) := by
+  unfold Q.max
+  split
+  · assumption
+  · exact q_le_refl a
+
+theorem q_max_ge_right (a b : Q) : Q.le b (Q.max a b) := by
+  unfold Q.max
+  split
+  · exact q_le_refl b
+  · unfold Q.le; omega
+
+theorem q_le_min_iff (x a b : Q) : Q.le x (Q.min a b) ↔ Q.le x a ∧ Q.le x b := by
+  constructor
+  · intro h
+    exact ⟨q_le_trans x (Q.min a b) a h (q_min_le_left a b),
+           q_le_trans x (Q.min a b) b h (q_min_le_right a b)⟩
+  · intro ⟨ha, hb⟩
+    unfold Q.min
+    split
+    · exact ha
+    · exact hb
+
+theorem q_neg_le_neg (a b : Q) (h : Q.le a b) : Q.le (Q.neg b) (Q.neg a) := by
+  simp only [Q.le, Q.neg] at *
+  have h1 : -(b.n * a.d) ≤ -(a.n * b.d) := Int.neg_le_neg h
+  rw [Int.neg_mul, Int.neg_mul]
+  exact h1
+
+theorem q_sub_le_sub (a b c d : Q) (hab : Q.le a b) (hdc : Q.le d c) :
+    Q.le (Q.sub a c) (Q.sub b d) :=
+  q_add_le_add a b (Q.neg c) (Q.neg d) hab (q_neg_le_neg d c hdc)
+
+theorem q_sub_nonneg_of_le (a b : Q) (h : Q.le a b) : Q.le Q.zero (Q.sub b a) := by
+  simp only [Q.le, Q.zero, Q.sub, Q.add, Q.neg] at *
+  rw [Int.neg_mul]; omega
+
+theorem q_sub_pos_of_lt (a b : Q) (h : Q.lt a b) : 0 < (Q.sub b a).n := by
+  simp only [Q.lt, Q.sub, Q.add, Q.neg] at *
+  rw [Int.neg_mul]; omega
+
+theorem q_le_of_mul_le_mul_pos_right (a b c : Q) (hc : 0 < c.n)
+    (h : Q.le (Q.mul a c) (Q.mul b c)) : Q.le a b := by
+  simp only [Q.le, Q.mul] at *
+  have hcd : 0 < c.n * c.d := Int.mul_pos hc c.hd
+  have e1 : a.n * c.n * (b.d * c.d) = (a.n * b.d) * (c.n * c.d) := by ac_rfl
+  have e2 : b.n * c.n * (a.d * c.d) = (b.n * a.d) * (c.n * c.d) := by ac_rfl
+  rw [e1, e2] at h
+  exact Int.le_of_mul_le_mul_right h hcd
+
+theorem q_add_neg_self (a : Q) : Q.eqv (Q.add a (Q.neg a)) Q.zero := by
+  simp only [Q.eqv, Q.add, Q.neg, Q.zero]
+  rw [Int.neg_mul]; omega
+
+theorem q_sub_self_zero (a : Q) : Q.eqv (Q.sub a a) Q.zero :=
+  q_add_neg_self a
+
+theorem q_add_sub_cancel (a b : Q) : Q.eqv (Q.add a (Q.sub b a)) b := by
+  unfold Q.sub
+  have c1 := q_eqv_add _ _ _ _ (q_eqv_refl a) (q_add_comm b (Q.neg a))
+  have c2 := q_eqv_symm _ _ (q_add_assoc a (Q.neg a) b)
+  have c3 := q_eqv_add _ _ _ _ (q_add_neg_self a) (q_eqv_refl b)
+  exact q_eqv_trans _ _ _ c1 (q_eqv_trans _ _ _ c2 (q_eqv_trans _ _ _ c3 (q_add_zero_left b)))
+
+theorem q_sub_add_cancel (a b : Q) : Q.eqv (Q.add (Q.sub a b) b) a :=
+  q_eqv_trans _ _ _ (q_add_comm (Q.sub a b) b) (q_add_sub_cancel b a)
+
+theorem q_sub_add_sub (a b c : Q) : Q.eqv (Q.add (Q.sub a b) (Q.sub b c)) (Q.sub a c) := by
+  unfold Q.sub
+  have c1 := q_add_assoc a (Q.neg b) (Q.add b (Q.neg c))
+  have c2 := q_eqv_symm _ _ (q_add_assoc (Q.neg b) b (Q.neg c))
+  have c3 := q_eqv_add _ _ _ _ (q_eqv_trans _ _ _ (q_add_comm (Q.neg b) b) (q_add_neg_self b)) (q_eqv_refl (Q.neg c))
+  have c4 := q_eqv_trans _ _ _ c2 (q_eqv_trans _ _ _ c3 (q_add_zero_left (Q.neg c)))
+  exact q_eqv_trans _ _ _ c1 (q_eqv_add _ _ _ _ (q_eqv_refl a) c4)
+
+theorem q_mul_sub_left (c a b : Q) : Q.eqv (Q.mul c (Q.sub a b)) (Q.sub (Q.mul c a) (Q.mul c b)) := by
+  have h1 := q_mul_add_left c a (Q.neg b)
+  have h2 : Q.eqv (Q.mul c (Q.neg b)) (Q.neg (Q.mul c b)) := by
+    simp only [Q.eqv, Q.mul, Q.neg]
+    rw [Int.mul_neg, Int.neg_mul]
+  exact q_eqv_trans _ _ _ h1 (q_eqv_add _ _ _ _ (q_eqv_refl _) h2)
+
+theorem q_neg_neg (a : Q) : Q.eqv (Q.neg (Q.neg a)) a := by
+  simp only [Q.eqv, Q.neg, Int.neg_neg]
+
+theorem q_le_abs_self (a : Q) : Q.le a (Q.abs a) := by
+  unfold Q.abs
+  split
+  · exact q_le_refl a
+  · rename_i h
+    simp only [Q.le, Q.neg]
+    have hneg : a.n < 0 := by omega
+    have h1 : a.n * a.d ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg (Int.le_of_lt hneg) (Int.le_of_lt a.hd)
+    have h2 : 0 ≤ -a.n * a.d := Int.mul_nonneg (by omega) (Int.le_of_lt a.hd)
+    omega
+
+theorem q_neg_le_abs_self (a : Q) : Q.le (Q.neg a) (Q.abs a) := by
+  unfold Q.abs
+  split
+  · rename_i h
+    simp only [Q.le, Q.neg]
+    have h1 : -a.n * a.d ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg (by omega) (Int.le_of_lt a.hd)
+    have h2 : 0 ≤ a.n * a.d := Int.mul_nonneg h (Int.le_of_lt a.hd)
+    omega
+  · exact q_le_refl (Q.neg a)
+
+theorem q_abs_le_of_bounds (a b : Q) (h1 : Q.le (Q.neg b) a) (h2 : Q.le a b) : Q.le (Q.abs a) b := by
+  unfold Q.abs
+  split
+  · exact h2
+  · exact q_le_trans _ _ _ (q_neg_le_neg (Q.neg b) a h1) (q_eqv_le _ _ (q_neg_neg b))
+
+theorem q_abs_neg_eqv (e : Q) : Q.eqv (Q.abs (Q.neg e)) (Q.abs e) := by
+  have h1 : Q.le (Q.abs (Q.neg e)) (Q.abs e) :=
+    q_abs_le_of_bounds (Q.neg e) (Q.abs e) (q_neg_le_neg e (Q.abs e) (q_le_abs_self e)) (q_neg_le_abs_self e)
+  have h2 : Q.le (Q.abs e) (Q.abs (Q.neg e)) :=
+    q_abs_le_of_bounds e (Q.abs (Q.neg e))
+      (q_neg_le_neg (Q.neg e) (Q.abs (Q.neg e)) (q_le_abs_self (Q.neg e)) |> fun h => q_le_trans _ _ _ h (q_eqv_le _ _ (q_neg_neg e)))
+      (q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ (q_neg_neg e))) (q_neg_le_abs_self (Q.neg e)))
+  unfold Q.le Q.eqv at *; omega
+
+theorem q_abs_mul_le (e u eps : Q) (he : Q.le (Q.abs e) eps) :
+    Q.le (Q.neg (Q.mul eps (Q.abs u))) (Q.mul e u) ∧ Q.le (Q.mul e u) (Q.mul eps (Q.abs u)) := by
+  have hu1 : Q.le (Q.neg (Q.abs u)) u :=
+    q_le_trans _ _ _ (q_neg_le_neg (Q.neg u) (Q.abs u) (q_neg_le_abs_self u)) (q_eqv_le _ _ (q_neg_neg u))
+  have hu2 : Q.le u (Q.abs u) := q_le_abs_self u
+  have habs_e_u : Q.le (Q.mul e u) (Q.mul (Q.abs e) (Q.abs u)) :=
+    q_mul_le_abs_mul e u (Q.abs u) hu1 hu2
+  have hneg_e_u : Q.le (Q.mul (Q.neg e) u) (Q.mul (Q.abs (Q.neg e)) (Q.abs u)) :=
+    q_mul_le_abs_mul (Q.neg e) u (Q.abs u) hu1 hu2
+  have hstep : Q.le (Q.mul (Q.abs e) (Q.abs u)) (Q.mul eps (Q.abs u)) := by
+    have hc := q_mul_le_mul_left (Q.abs u) (Q.abs e) eps (q_abs_nonneg u) he
+    have c1 : Q.eqv (Q.mul (Q.abs e) (Q.abs u)) (Q.mul (Q.abs u) (Q.abs e)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    have c2 : Q.eqv (Q.mul (Q.abs u) eps) (Q.mul eps (Q.abs u)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+  have hup : Q.le (Q.mul e u) (Q.mul eps (Q.abs u)) := q_le_trans _ _ _ habs_e_u hstep
+  have hlo : Q.le (Q.neg (Q.mul eps (Q.abs u))) (Q.mul e u) := by
+    have h1 : Q.le (Q.mul (Q.neg e) u) (Q.mul eps (Q.abs u)) :=
+      q_le_trans _ _ _ hneg_e_u (q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_mul_right _ _ (Q.abs u) (q_abs_neg_eqv e))) hstep)
+    have hmul_neg : Q.eqv (Q.neg (Q.mul e u)) (Q.mul (Q.neg e) u) := by
+      simp only [Q.eqv, Q.mul, Q.neg]; rw [Int.neg_mul, Int.neg_mul, Int.neg_mul]
+    have hneg_le : Q.le (Q.neg (Q.mul e u)) (Q.mul eps (Q.abs u)) :=
+      q_le_trans _ _ _ (q_eqv_le _ _ hmul_neg) h1
+    exact q_le_trans _ _ _ (q_neg_le_neg _ _ hneg_le) (q_eqv_le _ _ (q_neg_neg _))
+  exact ⟨hlo, hup⟩
+
+theorem sumQ_neg (n : Nat) (f : Nat → Q) :
+    Q.eqv (sumQ n (fun i => Q.neg (f i))) (Q.neg (sumQ n f)) := by
+  induction n with
+  | zero => simp only [sumQ, Q.neg, Q.zero, Q.eqv]; decide
+  | succ k ih =>
+    unfold sumQ
+    have h1 : Q.eqv (Q.add (Q.neg (sumQ k f)) (Q.neg (f k))) (Q.neg (Q.add (sumQ k f) (f k))) := by
+      simp only [Q.eqv, Q.add, Q.neg]
+      rw [Int.neg_add, Int.neg_mul, Int.neg_mul]
+    exact q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ ih (q_eqv_refl _)) h1
+
+theorem sumQ_sub (n : Nat) (f g : Nat → Q) :
+    Q.eqv (sumQ n (fun i => Q.sub (f i) (g i))) (Q.sub (sumQ n f) (sumQ n g)) := by
+  have h1 := sumQ_add n f (fun i => Q.neg (g i))
+  have h2 := q_eqv_add _ _ _ _ (q_eqv_refl (sumQ n f)) (sumQ_neg n g)
+  exact q_eqv_trans _ _ _ h1 h2
+
+/-! #### 6.1 Exact Ramp-Loss Decomposition and Zero-Division Convex Envelopes -/
+
+def margin (inst : SVMInstance) (sol : SVMSolution) (i : Nat) : Q :=
+  Q.add (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))) (Q.mul (inst.y i) sol.b)
+
+def rowCost (inst : SVMInstance) (sol : SVMSolution) (i : Nat) : Q :=
+  Q.add (Q.mul (inst.cx i) (sol.xi i)) (Q.mul (inst.cz i) (Q.ofInt (sol.z i)))
+
+def rampPsi (cx cz m : Q) : Q :=
+  Q.min cz (Q.mul cx (Q.max Q.zero (Q.sub Q.one m)))
+
+theorem feasible_z0_hinge (inst : SVMInstance) (sol : SVMSolution) (i : Nat)
+    (hfeas : Feasible inst sol) (hi : i < inst.n) (hz0 : sol.z i = 0) :
+    Q.le (Q.sub Q.one (margin inst sol i)) (sol.xi i) := by
+  have hrow := hfeas.2.2.2.2 i hi
+  have hzm : Q.eqv (Q.mul inst.bigM (Q.ofInt (sol.z i))) Q.zero := by
+    rw [hz0]; exact q_mul_zero_right inst.bigM
+  have hrhs :
+      Q.eqv
+        (Q.add (Q.add (Q.add (sol.xi i) (Q.mul inst.bigM (Q.ofInt (sol.z i))))
+                      (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))))
+               (Q.mul (inst.y i) sol.b))
+        (Q.add (sol.xi i) (margin inst sol i)) := by
+    have h1 := q_eqv_add _ _ _ _ (q_eqv_refl (sol.xi i)) hzm
+    have h2 := q_eqv_trans _ _ _ h1 (q_add_zero_right (sol.xi i))
+    have h3 := q_eqv_add _ _ _ _ h2 (q_eqv_refl (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))))
+    have h4 := q_eqv_add _ _ _ _ h3 (q_eqv_refl (Q.mul (inst.y i) sol.b))
+    exact q_eqv_trans _ _ _ h4 (q_add_assoc _ _ _)
+  have h1le : Q.le Q.one (Q.add (sol.xi i) (margin inst sol i)) :=
+    q_le_trans _ _ _ hrow (q_eqv_le _ _ hrhs)
+  have hsub := q_add_le_add _ _ (Q.neg (margin inst sol i)) (Q.neg (margin inst sol i)) h1le (q_le_refl _)
+  have hcancel : Q.eqv (Q.add (Q.add (sol.xi i) (margin inst sol i)) (Q.neg (margin inst sol i))) (sol.xi i) := by
+    have c1 := q_add_assoc (sol.xi i) (margin inst sol i) (Q.neg (margin inst sol i))
+    exact q_eqv_trans _ _ _ c1 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_add_neg_self _)) (q_add_zero_right _))
+  exact q_le_trans _ _ _ hsub (q_eqv_le _ _ hcancel)
+
+theorem feasible_z1_excess (inst : SVMInstance) (sol : SVMSolution) (i : Nat)
+    (hfeas : Feasible inst sol) (hi : i < inst.n) (hz1 : sol.z i = 1) :
+    Q.le (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i)) (sol.xi i) := by
+  have hrow := hfeas.2.2.2.2 i hi
+  have hzm : Q.eqv (Q.mul inst.bigM (Q.ofInt (sol.z i))) inst.bigM := by
+    rw [hz1]; exact q_mul_one_right inst.bigM
+  have hrhs :
+      Q.eqv
+        (Q.add (Q.add (Q.add (sol.xi i) (Q.mul inst.bigM (Q.ofInt (sol.z i))))
+                      (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))))
+               (Q.mul (inst.y i) sol.b))
+        (Q.add (Q.add (sol.xi i) inst.bigM) (margin inst sol i)) := by
+    have h1 := q_eqv_add _ _ _ _ (q_eqv_refl (sol.xi i)) hzm
+    have h2 := q_eqv_add _ _ _ _ h1 (q_eqv_refl (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))))
+    have h3 := q_eqv_add _ _ _ _ h2 (q_eqv_refl (Q.mul (inst.y i) sol.b))
+    exact q_eqv_trans _ _ _ h3 (q_add_assoc _ _ _)
+  have h1le : Q.le Q.one (Q.add (Q.add (sol.xi i) inst.bigM) (margin inst sol i)) :=
+    q_le_trans _ _ _ hrow (q_eqv_le _ _ hrhs)
+  have hstep1 := q_add_le_add _ _ (Q.neg (margin inst sol i)) (Q.neg (margin inst sol i)) h1le (q_le_refl _)
+  have hstep2 := q_add_le_add _ _ (Q.neg inst.bigM) (Q.neg inst.bigM) hstep1 (q_le_refl _)
+  have hleft : Q.eqv (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))
+                     (Q.add (Q.add Q.one (Q.neg (margin inst sol i))) (Q.neg inst.bigM)) := by
+    unfold Q.sub
+    have c1 := q_add_assoc Q.one (Q.neg inst.bigM) (Q.neg (margin inst sol i))
+    have c2 := q_eqv_add _ _ _ _ (q_eqv_refl Q.one) (q_add_comm (Q.neg inst.bigM) (Q.neg (margin inst sol i)))
+    have c3 := q_eqv_symm _ _ (q_add_assoc Q.one (Q.neg (margin inst sol i)) (Q.neg inst.bigM))
+    exact q_eqv_trans _ _ _ c1 (q_eqv_trans _ _ _ c2 c3)
+  have hright :
+      Q.eqv (Q.add (Q.add (Q.add (Q.add (sol.xi i) inst.bigM) (margin inst sol i)) (Q.neg (margin inst sol i))) (Q.neg inst.bigM))
+            (sol.xi i) := by
+    have c1 : Q.eqv (Q.add (Q.add (Q.add (sol.xi i) inst.bigM) (margin inst sol i)) (Q.neg (margin inst sol i)))
+                    (Q.add (sol.xi i) inst.bigM) := by
+      have a1 := q_add_assoc (Q.add (sol.xi i) inst.bigM) (margin inst sol i) (Q.neg (margin inst sol i))
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_add_neg_self _)) (q_add_zero_right _))
+    have c2 := q_eqv_add _ _ _ _ c1 (q_eqv_refl (Q.neg inst.bigM))
+    have c3 := q_add_assoc (sol.xi i) inst.bigM (Q.neg inst.bigM)
+    exact q_eqv_trans _ _ _ c2 (q_eqv_trans _ _ _ c3 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_add_neg_self _)) (q_add_zero_right _)))
+  exact q_le_trans _ _ _ (q_eqv_le _ _ hleft) (q_le_trans _ _ _ hstep2 (q_eqv_le _ _ hright))
+
+theorem feasible_z0_margin_ge_m1 (inst : SVMInstance) (sol : SVMSolution) (i : Nat)
+    (hfeas : Feasible inst sol) (hi : i < inst.n) (hz0 : sol.z i = 0) :
+    Q.le (Q.ofInt (-1)) (margin inst sol i) := by
+  have h1 := feasible_z0_hinge inst sol i hfeas hi hz0
+  have h3 : Q.le (Q.sub Q.one (margin inst sol i)) Q.two := q_le_trans _ _ _ h1 (hfeas.2.2.1 i hi).2
+  have h4 := q_add_le_add _ _ (margin inst sol i) (margin inst sol i) h3 (q_le_refl _)
+  have h5 := q_add_le_add _ _ (Q.neg Q.two) (Q.neg Q.two) h4 (q_le_refl _)
+  have hL : Q.eqv (Q.ofInt (-1)) (Q.add (Q.add (Q.sub Q.one (margin inst sol i)) (margin inst sol i)) (Q.neg Q.two)) := by
+    have c2 := q_eqv_add _ _ _ _ (q_sub_add_cancel Q.one (margin inst sol i)) (q_eqv_refl (Q.neg Q.two))
+    have c3 : Q.eqv (Q.ofInt (-1)) (Q.add Q.one (Q.neg Q.two)) := by simp only [Q.eqv, Q.ofInt, Q.one, Q.two, Q.add, Q.neg]; decide
+    exact q_eqv_trans _ _ _ c3 (q_eqv_symm _ _ c2)
+  have hR : Q.eqv (Q.add (Q.add Q.two (margin inst sol i)) (Q.neg Q.two)) (margin inst sol i) := by
+    have a1 := q_eqv_add _ _ _ _ (q_add_comm Q.two (margin inst sol i)) (q_eqv_refl (Q.neg Q.two))
+    have a2 := q_add_assoc (margin inst sol i) Q.two (Q.neg Q.two)
+    exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_add_neg_self _)) (q_add_zero_right _)))
+  exact q_le_trans _ _ _ (q_eqv_le _ _ hL) (q_le_trans _ _ _ h5 (q_eqv_le _ _ hR))
+
+theorem feasible_forced_z1 (inst : SVMInstance) (sol : SVMSolution) (i : Nat)
+    (hfeas : Feasible inst sol) (hi : i < inst.n)
+    (hlt : Q.lt (margin inst sol i) (Q.ofInt (-1))) :
+    sol.z i = 1 := by
+  cases hfeas.2.2.2.1 i hi with
+  | inl hz0 => exact absurd (feasible_z0_margin_ge_m1 inst sol i hfeas hi hz0) (q_not_le_of_lt _ _ hlt)
+  | inr hz1 => exact hz1
+
+theorem feasible_margin_ge_domain (inst : SVMInstance) (sol : SVMSolution) (i : Nat)
+    (hfeas : Feasible inst sol) (hi : i < inst.n) (hM : Q.le Q.zero inst.bigM) :
+    Q.le (Q.sub (Q.ofInt (-1)) inst.bigM) (margin inst sol i) := by
+  cases hfeas.2.2.2.1 i hi with
+  | inl hz0 =>
+    have hm1 := feasible_z0_margin_ge_m1 inst sol i hfeas hi hz0
+    have hdom : Q.le (Q.sub (Q.ofInt (-1)) inst.bigM) (Q.ofInt (-1)) := by
+      have h1 := q_add_le_add (Q.ofInt (-1)) (Q.ofInt (-1)) (Q.neg inst.bigM) (Q.neg Q.zero) (q_le_refl _) (q_neg_le_neg Q.zero inst.bigM hM)
+      have h2 : Q.eqv (Q.add (Q.ofInt (-1)) (Q.neg Q.zero)) (Q.ofInt (-1)) := by simp only [Q.eqv, Q.add, Q.neg, Q.zero, Q.ofInt]; decide
+      exact q_le_trans _ _ _ h1 (q_eqv_le _ _ h2)
+    exact q_le_trans _ _ _ hdom hm1
+  | inr hz1 =>
+    have hex := feasible_z1_excess inst sol i hfeas hi hz1
+    have h3 : Q.le (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i)) Q.two := q_le_trans _ _ _ hex (hfeas.2.2.1 i hi).2
+    have h4 := q_add_le_add _ _ (margin inst sol i) (margin inst sol i) h3 (q_le_refl _)
+    have h5 := q_add_le_add _ _ (Q.neg Q.two) (Q.neg Q.two) h4 (q_le_refl _)
+    have hL : Q.eqv (Q.sub (Q.ofInt (-1)) inst.bigM)
+                    (Q.add (Q.add (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i)) (margin inst sol i)) (Q.neg Q.two)) := by
+      have c2 := q_eqv_add _ _ _ _ (q_sub_add_cancel (Q.sub Q.one inst.bigM) (margin inst sol i)) (q_eqv_refl (Q.neg Q.two))
+      have c3 : Q.eqv (Q.sub (Q.ofInt (-1)) inst.bigM) (Q.add (Q.sub Q.one inst.bigM) (Q.neg Q.two)) := by
+        have h1m2 : Q.eqv (Q.ofInt (-1)) (Q.add Q.one (Q.neg Q.two)) := by
+          simp only [Q.eqv, Q.ofInt, Q.one, Q.two, Q.add, Q.neg]; decide
+        have a1 := q_eqv_add _ _ _ _ h1m2 (q_eqv_refl (Q.neg inst.bigM))
+        have a2 := q_add_assoc Q.one (Q.neg Q.two) (Q.neg inst.bigM)
+        have a3 := q_eqv_add _ _ _ _ (q_eqv_refl Q.one) (q_add_comm (Q.neg Q.two) (Q.neg inst.bigM))
+        have a4 := q_eqv_symm _ _ (q_add_assoc Q.one (Q.neg inst.bigM) (Q.neg Q.two))
+        exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 (q_eqv_trans _ _ _ a3 a4))
+      exact q_eqv_trans _ _ _ c3 (q_eqv_symm _ _ c2)
+    have hR : Q.eqv (Q.add (Q.add Q.two (margin inst sol i)) (Q.neg Q.two)) (margin inst sol i) := by
+      have a1 := q_eqv_add _ _ _ _ (q_add_comm Q.two (margin inst sol i)) (q_eqv_refl (Q.neg Q.two))
+      have a2 := q_add_assoc (margin inst sol i) Q.two (Q.neg Q.two)
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_add_neg_self _)) (q_add_zero_right _)))
+    exact q_le_trans _ _ _ (q_eqv_le _ _ hL) (q_le_trans _ _ _ h5 (q_eqv_le _ _ hR))
+
+theorem ramp_loss_decomp (inst : SVMInstance) (sol : SVMSolution) (i : Nat)
+    (hfeas : Feasible inst sol) (hi : i < inst.n)
+    (hcx : Q.le Q.zero (inst.cx i))
+    (hM : Q.le Q.two inst.bigM) :
+    Q.le (Q.add (rampPsi (inst.cx i) (inst.cz i) (margin inst sol i))
+                (Q.mul (inst.cx i) (Q.max Q.zero (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i)))))
+         (rowCost inst sol i) := by
+  have hxi_nn := (hfeas.2.2.1 i hi).1
+  cases hfeas.2.2.2.1 i hi with
+  | inl hz0 =>
+    have hhinge := feasible_z0_hinge inst sol i hfeas hi hz0
+    have hm1 := feasible_z0_margin_ge_m1 inst sol i hfeas hi hz0
+    have hex_le0 : Q.le (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i)) Q.zero := by
+      have h1 : Q.le (Q.sub Q.one inst.bigM) (Q.ofInt (-1)) := by
+        simp only [Q.le, Q.sub, Q.add, Q.neg, Q.one, Q.two, Q.ofInt] at *
+        omega
+      have h2 : Q.le (Q.sub Q.one inst.bigM) (margin inst sol i) := q_le_trans _ _ _ h1 hm1
+      have h3 := q_sub_le_sub _ _ _ _ h2 (q_le_refl (margin inst sol i))
+      exact q_le_trans _ _ _ h3 (q_eqv_le _ _ (q_sub_self_zero _))
+    have hmax_ex : Q.le (Q.max Q.zero (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))) Q.zero := by
+      unfold Q.max
+      split
+      · exact hex_le0
+      · exact q_le_refl Q.zero
+    have hmax_h : Q.le (Q.max Q.zero (Q.sub Q.one (margin inst sol i))) (sol.xi i) := by
+      unfold Q.max
+      split
+      · exact hhinge
+      · exact hxi_nn
+    have hpsi : Q.le (rampPsi (inst.cx i) (inst.cz i) (margin inst sol i)) (Q.mul (inst.cx i) (sol.xi i)) :=
+      q_le_trans _ _ _ (q_min_le_right _ _) (q_mul_le_mul_left _ _ _ hcx hmax_h)
+    have hex_term : Q.le (Q.mul (inst.cx i) (Q.max Q.zero (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))))
+                         (Q.mul (inst.cz i) (Q.ofInt (sol.z i))) := by
+      have h1 := q_mul_le_mul_left (inst.cx i) _ Q.zero hcx hmax_ex
+      have h2 := q_eqv_le _ _ (q_mul_zero_right (inst.cx i))
+      have h3 : Q.eqv Q.zero (Q.mul (inst.cz i) (Q.ofInt (sol.z i))) := by
+        rw [hz0]; exact q_eqv_symm _ _ (q_mul_zero_right (inst.cz i))
+      exact q_le_trans _ _ _ h1 (q_le_trans _ _ _ h2 (q_eqv_le _ _ h3))
+    exact q_add_le_add _ _ _ _ hpsi hex_term
+  | inr hz1 =>
+    have hex := feasible_z1_excess inst sol i hfeas hi hz1
+    have hmax_ex : Q.le (Q.max Q.zero (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))) (sol.xi i) := by
+      unfold Q.max
+      split
+      · exact hex
+      · exact hxi_nn
+    have hpsi : Q.le (rampPsi (inst.cx i) (inst.cz i) (margin inst sol i)) (Q.mul (inst.cz i) (Q.ofInt (sol.z i))) := by
+      have h1 := q_min_le_left (inst.cz i) (Q.mul (inst.cx i) (Q.max Q.zero (Q.sub Q.one (margin inst sol i))))
+      have h2 : Q.eqv (inst.cz i) (Q.mul (inst.cz i) (Q.ofInt (sol.z i))) := by
+        rw [hz1]; exact q_eqv_symm _ _ (q_mul_one_right (inst.cz i))
+      exact q_le_trans _ _ _ h1 (q_eqv_le _ _ h2)
+    have hsum := q_add_le_add _ _ _ _ hpsi (q_mul_le_mul_left _ _ _ hcx hmax_ex)
+    exact q_le_trans _ _ _ hsum (q_eqv_le _ _ (q_add_comm _ _))
+
+theorem env_full_sound (cx cz U m : Q)
+    (hcx : Q.le Q.zero cx)
+    (hU : Q.le cz (Q.mul cx (Q.sub Q.one U)))
+    (hm : Q.le m U) :
+    Q.le cz (rampPsi cx cz m) := by
+  unfold rampPsi
+  apply (q_le_min_iff cz cz _).mpr
+  refine ⟨q_le_refl cz, ?_⟩
+  have h1 : Q.le (Q.sub Q.one U) (Q.sub Q.one m) := q_sub_le_sub Q.one Q.one U m (q_le_refl Q.one) hm
+  have h2 : Q.le (Q.sub Q.one m) (Q.max Q.zero (Q.sub Q.one m)) := q_max_ge_right _ _
+  exact q_le_trans _ _ _ hU (q_mul_le_mul_left cx _ _ hcx (q_le_trans _ _ _ h1 h2))
+
+theorem env_hinge_sound (cx cz L m lam : Q)
+    (hcx : Q.le Q.zero cx) (hcz : Q.le Q.zero cz)
+    (hlam_nn : Q.le Q.zero lam) (hlam_cap : Q.le lam cx)
+    (hL : Q.le (Q.mul cx (Q.sub Q.one L)) cz) (hm : Q.le L m) :
+    Q.le (Q.mul lam (Q.sub Q.one m)) (rampPsi cx cz m) := by
+  unfold rampPsi
+  apply (q_le_min_iff _ _ _).mpr
+  have h1 : Q.le (Q.sub Q.one m) (Q.sub Q.one L) := q_sub_le_sub Q.one Q.one m L (q_le_refl Q.one) hm
+  constructor
+  · have h2 : Q.le (Q.mul lam (Q.sub Q.one m)) (Q.mul lam (Q.sub Q.one L)) :=
+      q_mul_le_mul_left lam _ _ hlam_nn h1
+    cases q_le_total Q.zero (Q.sub Q.one L) with
+    | inl hpos =>
+      have h3 : Q.le (Q.mul lam (Q.sub Q.one L)) (Q.mul cx (Q.sub Q.one L)) := by
+        have hc := q_mul_le_mul_left (Q.sub Q.one L) lam cx hpos hlam_cap
+        have c1 : Q.eqv (Q.mul lam (Q.sub Q.one L)) (Q.mul (Q.sub Q.one L) lam) := by simp only [Q.eqv, Q.mul]; ac_rfl
+        have c2 : Q.eqv (Q.mul (Q.sub Q.one L) cx) (Q.mul cx (Q.sub Q.one L)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+        exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+      exact q_le_trans _ _ _ h2 (q_le_trans _ _ _ h3 hL)
+    | inr hneg =>
+      have h3 : Q.le (Q.mul lam (Q.sub Q.one L)) Q.zero :=
+        q_le_trans _ _ _ (q_mul_le_mul_left lam _ Q.zero hlam_nn hneg) (q_eqv_le _ _ (q_mul_zero_right lam))
+      exact q_le_trans _ _ _ h2 (q_le_trans _ _ _ h3 hcz)
+  · cases q_le_total Q.zero (Q.sub Q.one m) with
+    | inl hpos =>
+      have hc := q_mul_le_mul_left (Q.sub Q.one m) lam cx hpos hlam_cap
+      have c1 : Q.eqv (Q.mul lam (Q.sub Q.one m)) (Q.mul (Q.sub Q.one m) lam) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      have c2 : Q.eqv (Q.mul (Q.sub Q.one m) cx) (Q.mul cx (Q.sub Q.one m)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      have h2 := q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+      exact q_le_trans _ _ _ h2 (q_mul_le_mul_left cx _ _ hcx (q_max_ge_right _ _))
+    | inr hneg =>
+      have h2 := q_le_trans _ _ _ (q_mul_le_mul_left lam _ Q.zero hlam_nn hneg) (q_eqv_le _ _ (q_mul_zero_right lam))
+      have h3 := q_mul_le_mul_left cx Q.zero (Q.max Q.zero (Q.sub Q.one m)) hcx (q_max_ge_left _ _)
+      exact q_le_trans _ _ _ h2 (q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ (q_mul_zero_right cx))) h3)
+
+theorem env_chord1_sound (cx cz L m lam : Q)
+    (hcx : Q.le Q.zero cx)
+    (hlam_nn : Q.le Q.zero lam) (hL_lt1 : Q.lt L Q.one)
+    (hL_tau : Q.le cz (Q.mul cx (Q.sub Q.one L)))
+    (hcap : Q.le (Q.mul lam (Q.sub Q.one L)) cz)
+    (hm : Q.le L m) :
+    Q.le (Q.mul lam (Q.sub Q.one m)) (rampPsi cx cz m) := by
+  have h1mL_pos : 0 < (Q.sub Q.one L).n := q_sub_pos_of_lt L Q.one hL_lt1
+  have hlam_le_cx : Q.le lam cx :=
+    q_le_of_mul_le_mul_pos_right lam cx (Q.sub Q.one L) h1mL_pos (q_le_trans _ _ _ hcap hL_tau)
+  unfold rampPsi
+  apply (q_le_min_iff _ _ _).mpr
+  constructor
+  · have h1 : Q.le (Q.sub Q.one m) (Q.sub Q.one L) := q_sub_le_sub Q.one Q.one m L (q_le_refl Q.one) hm
+    exact q_le_trans _ _ _ (q_mul_le_mul_left lam _ _ hlam_nn h1) hcap
+  · cases q_le_total Q.zero (Q.sub Q.one m) with
+    | inl hpos =>
+      have hc := q_mul_le_mul_left (Q.sub Q.one m) lam cx hpos hlam_le_cx
+      have c1 : Q.eqv (Q.mul lam (Q.sub Q.one m)) (Q.mul (Q.sub Q.one m) lam) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      have c2 : Q.eqv (Q.mul (Q.sub Q.one m) cx) (Q.mul cx (Q.sub Q.one m)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      have h2 := q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+      exact q_le_trans _ _ _ h2 (q_mul_le_mul_left cx _ _ hcx (q_max_ge_right _ _))
+    | inr hneg =>
+      have h2 := q_le_trans _ _ _ (q_mul_le_mul_left lam _ Q.zero hlam_nn hneg) (q_eqv_le _ _ (q_mul_zero_right lam))
+      have h3 := q_mul_le_mul_left cx Q.zero (Q.max Q.zero (Q.sub Q.one m)) hcx (q_max_ge_left _ _)
+      exact q_le_trans _ _ _ h2 (q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ (q_mul_zero_right cx))) h3)
+
+theorem q_neg_sub_flip (a b : Q) : Q.eqv (Q.neg (Q.sub a b)) (Q.sub b a) := by
+  simp only [Q.eqv, Q.sub, Q.add, Q.neg]
+  rw [Int.neg_add, Int.neg_mul, Int.neg_mul, Int.neg_neg, Int.add_comm]
+  have hd : b.d * a.d = a.d * b.d := Int.mul_comm b.d a.d
+  rw [hd]
+
+theorem q_sub_one_diff (L U : Q) : Q.eqv (Q.sub (Q.sub Q.one L) (Q.sub Q.one U)) (Q.sub U L) := by
+  have h1 := q_neg_sub_flip Q.one U
+  have h2 := q_eqv_add _ _ _ _ (q_eqv_refl (Q.sub Q.one L)) h1
+  have h3 := q_add_comm (Q.sub Q.one L) (Q.sub U Q.one)
+  have h4 := q_sub_add_sub U Q.one L
+  exact q_eqv_trans _ _ _ h2 (q_eqv_trans _ _ _ h3 h4)
+
+theorem env_chord2_sound (cx cz L U m lam : Q)
+    (hcx : Q.le Q.zero cx) (hlam_nn : Q.le Q.zero lam)
+    (hLU : Q.lt L U)
+    (hL_tau : Q.le cz (Q.mul cx (Q.sub Q.one L)))
+    (hcap : Q.le (Q.mul lam (Q.sub U L)) (Q.sub cz (Q.mul cx (Q.sub Q.one U))))
+    (hmL : Q.le L m) (hmU : Q.le m U) :
+    Q.le (Q.add (Q.mul cx (Q.sub Q.one U)) (Q.mul lam (Q.sub U m))) (rampPsi cx cz m) := by
+  have hUL_pos : 0 < (Q.sub U L).n := q_sub_pos_of_lt L U hLU
+  have hsub_eq : Q.eqv (Q.sub (Q.mul cx (Q.sub Q.one L)) (Q.mul cx (Q.sub Q.one U)))
+                       (Q.mul cx (Q.sub U L)) := by
+    have h1 := q_eqv_symm _ _ (q_mul_sub_left cx (Q.sub Q.one L) (Q.sub Q.one U))
+    have h2 := q_sub_one_diff L U
+    have c1 : Q.eqv (Q.mul cx (Q.sub (Q.sub Q.one L) (Q.sub Q.one U))) (Q.mul (Q.sub (Q.sub Q.one L) (Q.sub Q.one U)) cx) := by
+      simp only [Q.eqv, Q.mul]; ac_rfl
+    have c2 := q_eqv_mul_right _ _ cx h2
+    have c3 : Q.eqv (Q.mul (Q.sub U L) cx) (Q.mul cx (Q.sub U L)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ c1 (q_eqv_trans _ _ _ c2 c3))
+  have hlam_cx_mul : Q.le (Q.mul lam (Q.sub U L)) (Q.mul cx (Q.sub U L)) := by
+    have h1 := q_sub_le_sub _ _ _ _ hL_tau (q_le_refl (Q.mul cx (Q.sub Q.one U)))
+    exact q_le_trans _ _ _ hcap (q_le_trans _ _ _ h1 (q_eqv_le _ _ hsub_eq))
+  have hlam_le_cx : Q.le lam cx :=
+    q_le_of_mul_le_mul_pos_right lam cx (Q.sub U L) hUL_pos hlam_cx_mul
+  unfold rampPsi
+  apply (q_le_min_iff _ _ _).mpr
+  constructor
+  · have hUm_le_UL : Q.le (Q.sub U m) (Q.sub U L) := q_sub_le_sub U U m L (q_le_refl U) hmL
+    have h1 := q_le_trans _ _ _ (q_mul_le_mul_left lam _ _ hlam_nn hUm_le_UL) hcap
+    have h2 := q_add_le_add _ _ _ _ (q_le_refl (Q.mul cx (Q.sub Q.one U))) h1
+    exact q_le_trans _ _ _ h2 (q_eqv_le _ _ (q_add_sub_cancel _ _))
+  · have hUm_nn : Q.le Q.zero (Q.sub U m) := q_sub_nonneg_of_le m U hmU
+    have hc := q_mul_le_mul_left (Q.sub U m) lam cx hUm_nn hlam_le_cx
+    have c1 : Q.eqv (Q.mul lam (Q.sub U m)) (Q.mul (Q.sub U m) lam) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    have c2 : Q.eqv (Q.mul (Q.sub U m) cx) (Q.mul cx (Q.sub U m)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    have h1 := q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+    have h2 := q_add_le_add _ _ _ _ (q_le_refl (Q.mul cx (Q.sub Q.one U))) h1
+    have h3 : Q.eqv (Q.add (Q.mul cx (Q.sub Q.one U)) (Q.mul cx (Q.sub U m)))
+                    (Q.mul cx (Q.sub Q.one m)) := by
+      have a1 := q_eqv_symm _ _ (q_mul_add_left cx (Q.sub Q.one U) (Q.sub U m))
+      have a2 := q_sub_add_sub Q.one U m
+      have c3 : Q.eqv (Q.mul cx (Q.add (Q.sub Q.one U) (Q.sub U m))) (Q.mul (Q.add (Q.sub Q.one U) (Q.sub U m)) cx) := by
+        simp only [Q.eqv, Q.mul]; ac_rfl
+      have c4 := q_eqv_mul_right _ _ cx a2
+      have c5 : Q.eqv (Q.mul (Q.sub Q.one m) cx) (Q.mul cx (Q.sub Q.one m)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ c3 (q_eqv_trans _ _ _ c4 c5))
+    have h4 := q_le_trans _ _ _ h2 (q_eqv_le _ _ h3)
+    exact q_le_trans _ _ _ h4 (q_mul_le_mul_left cx _ _ hcx (q_max_ge_right _ _))
+
+theorem excess_hinge_sound (cx a m eta : Q)
+    (hcx : Q.le Q.zero cx) (heta_nn : Q.le Q.zero eta) (heta_cap : Q.le eta cx) :
+    Q.le (Q.mul eta (Q.sub a m)) (Q.mul cx (Q.max Q.zero (Q.sub a m))) := by
+  cases q_le_total Q.zero (Q.sub a m) with
+  | inl hpos =>
+    have hc := q_mul_le_mul_left (Q.sub a m) eta cx hpos heta_cap
+    have c1 : Q.eqv (Q.mul eta (Q.sub a m)) (Q.mul (Q.sub a m) eta) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    have c2 : Q.eqv (Q.mul (Q.sub a m) cx) (Q.mul cx (Q.sub a m)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+    have h1 := q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+    exact q_le_trans _ _ _ h1 (q_mul_le_mul_left cx _ _ hcx (q_max_ge_right _ _))
+  | inr hneg =>
+    have h1 := q_le_trans _ _ _ (q_mul_le_mul_left eta _ Q.zero heta_nn hneg) (q_eqv_le _ _ (q_mul_zero_right eta))
+    have h2 := q_mul_le_mul_left cx Q.zero (Q.max Q.zero (Q.sub a m)) hcx (q_max_ge_left _ _)
+    exact q_le_trans _ _ _ h1 (q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ (q_mul_zero_right cx))) h2)
+
+theorem domain_bound_sound (dom m mu : Q) (hmu : Q.le Q.zero mu) (hdom : Q.le dom m) :
+    Q.le (Q.mul mu (Q.sub dom m)) Q.zero := by
+  have h1 : Q.le (Q.sub dom m) Q.zero :=
+    q_le_trans _ _ _ (q_sub_le_sub dom m m m hdom (q_le_refl m)) (q_eqv_le _ _ (q_sub_self_zero m))
+  exact q_le_trans _ _ _ (q_mul_le_mul_left mu _ Q.zero hmu h1) (q_eqv_le _ _ (q_mul_zero_right mu))
+
+/-! #### 6.2 Exact l1-Norm-Bounded Rank-Residual Absorption, Root-Box Duals, and Gauge Bound -/
+
+theorem obj_ge_l1_norm (inst : SVMInstance) (sol : SVMSolution)
+    (hfeas : Feasible inst sol)
+    (hcs : ∀ j, j < inst.n → Q.le Q.one (inst.cs j))
+    (hcx : ∀ i, i < inst.n → Q.le Q.zero (inst.cx i))
+    (hcz : ∀ i, i < inst.n → Q.le Q.zero (inst.cz i)) :
+    Q.le (sumQ inst.n (fun j => Q.abs (sol.u j))) (svmObj inst sol) := by
+  have hs_ge : Q.le (sumQ inst.n (fun j => Q.abs (sol.u j)))
+                    (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+    apply sumQ_le
+    intro j hj
+    have hu := q_abs_le_of_bounds (sol.u j) (sol.s j) (hfeas.2.1 j hj).1 (hfeas.2.1 j hj).2
+    have hs := hfeas.1 j hj
+    have h1 : Q.le (sol.s j) (Q.mul (inst.cs j) (sol.s j)) := by
+      have hc := q_mul_le_mul_left (sol.s j) Q.one (inst.cs j) hs (hcs j hj)
+      have c1 : Q.eqv (sol.s j) (Q.mul (sol.s j) Q.one) := q_eqv_symm _ _ (q_mul_one_right (sol.s j))
+      have c2 : Q.eqv (Q.mul (sol.s j) (inst.cs j)) (Q.mul (inst.cs j) (sol.s j)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+    exact q_le_trans _ _ _ hu h1
+  have hxi_nn : Q.le Q.zero (sumQ inst.n (fun i => Q.mul (inst.cx i) (sol.xi i))) := by
+    apply sumQ_nonneg; intro i hi
+    exact q_mul_nonneg _ _ (hcx i hi) (hfeas.2.2.1 i hi).1
+  have hz_nn : Q.le Q.zero (sumQ inst.n (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i)))) := by
+    apply sumQ_nonneg; intro i hi
+    have hz0 : Q.le Q.zero (Q.ofInt (sol.z i)) := by
+      cases hfeas.2.2.2.1 i hi with
+      | inl h0 => rw [h0]; simp only [Q.le, Q.zero, Q.ofInt]; decide
+      | inr h1 => rw [h1]; simp only [Q.le, Q.zero, Q.ofInt]; decide
+    exact q_mul_nonneg _ _ (hcz i hi) hz0
+  unfold svmObj
+  have h1 := q_add_le_add _ _ Q.zero _ hs_ge hxi_nn
+  have h2 := q_add_le_add _ _ Q.zero _ h1 hz_nn
+  have h0 : Q.eqv (sumQ inst.n (fun j => Q.abs (sol.u j)))
+                  (Q.add (Q.add (sumQ inst.n (fun j => Q.abs (sol.u j))) Q.zero) Q.zero) :=
+    q_eqv_symm _ _ (q_eqv_trans _ _ _ (q_add_zero_right _) (q_add_zero_right _))
+  exact q_le_trans _ _ _ (q_eqv_le _ _ h0) h2
+
+def projW (n : Nat) (Qmat : Nat → Nat → Q) (u : Nat → Q) (k : Nat) : Q :=
+  sumQ n (fun j => Q.mul (Qmat k j) (u j))
+
+def projMargin (inst : SVMInstance) (r : Nat) (P : Nat → Nat → Q) (Qmat : Nat → Nat → Q)
+    (sol : SVMSolution) (i : Nat) : Q :=
+  Q.add (sumQ r (fun k => Q.mul (P i k) (projW inst.n Qmat sol.u k))) (Q.mul (inst.y i) sol.b)
+
+theorem q_sub_add_right_cancel (a b c : Q) : Q.eqv (Q.sub (Q.add a c) (Q.add b c)) (Q.sub a b) := by
+  have hneg : Q.eqv (Q.neg (Q.add b c)) (Q.add (Q.neg b) (Q.neg c)) := by
+    simp only [Q.eqv, Q.add, Q.neg]
+    rw [Int.neg_add, Int.neg_mul, Int.neg_mul]
+  have h1 := q_eqv_add _ _ _ _ (q_eqv_refl (Q.add a c)) hneg
+  have h2 := q_add_assoc a c (Q.add (Q.neg b) (Q.neg c))
+  have h3 := q_eqv_add _ _ _ _ (q_eqv_refl c) (q_add_comm (Q.neg b) (Q.neg c))
+  have h4 := q_eqv_symm _ _ (q_add_assoc c (Q.neg c) (Q.neg b))
+  have h5 := q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_add_neg_self c) (q_eqv_refl (Q.neg b))) (q_add_zero_left (Q.neg b))
+  have h6 := q_eqv_trans _ _ _ h3 (q_eqv_trans _ _ _ h4 h5)
+  exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 (q_eqv_add _ _ _ _ (q_eqv_refl a) h6))
+
+theorem rank_residual_absorption (inst : SVMInstance) (sol : SVMSolution)
+    (r : Nat) (P Qmat : Nat → Nat → Q) (eps delta T : Q) (i : Nat)
+    (hfeas : Feasible inst sol)
+    (hcs : ∀ j, j < inst.n → Q.le Q.one (inst.cs j))
+    (hcx : ∀ k, k < inst.n → Q.le Q.zero (inst.cx k))
+    (hcz : ∀ k, k < inst.n → Q.le Q.zero (inst.cz k))
+    (heps_nn : Q.le Q.zero eps)
+    (hres : ∀ j, j < inst.n →
+      Q.le (Q.abs (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j))))) eps)
+    (hdelta : Q.le (Q.mul eps T) delta)
+    (hobj : Q.le (svmObj inst sol) T) :
+    Q.le (Q.sub (projMargin inst r P Qmat sol i) delta) (margin inst sol i) ∧
+    Q.le (margin inst sol i) (Q.add (projMargin inst r P Qmat sol i) delta) := by
+  have hl1 : Q.le (sumQ inst.n (fun j => Q.abs (sol.u j))) T :=
+    q_le_trans _ _ _ (obj_ge_l1_norm inst sol hfeas hcs hcx hcz) hobj
+  have hsum_eps : Q.le (sumQ inst.n (fun j => Q.mul eps (Q.abs (sol.u j)))) delta := by
+    have h1 := sumQ_mul_left inst.n eps (fun j => Q.abs (sol.u j))
+    have h2 := q_mul_le_mul_left eps _ T heps_nn hl1
+    exact q_le_trans _ _ _ (q_eqv_le _ _ h1) (q_le_trans _ _ _ h2 hdelta)
+  have hPQ_swap :
+      Q.eqv (sumQ r (fun k => Q.mul (P i k) (projW inst.n Qmat sol.u k)))
+            (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j))) := by
+    have h1 : Q.eqv (sumQ r (fun k => Q.mul (P i k) (sumQ inst.n (fun j => Q.mul (Qmat k j) (sol.u j)))))
+                    (sumQ r (fun k => sumQ inst.n (fun j => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j)))) := by
+      suffices ∀ m, Q.eqv (sumQ m (fun k => Q.mul (P i k) (sumQ inst.n (fun j => Q.mul (Qmat k j) (sol.u j)))))
+                          (sumQ m (fun k => sumQ inst.n (fun j => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j)))) from this r
+      intro m; induction m with
+      | zero => exact q_eqv_refl Q.zero
+      | succ k ih =>
+        unfold sumQ
+        have hk1 := q_eqv_symm _ _ (sumQ_mul_left inst.n (P i k) (fun j => Q.mul (Qmat k j) (sol.u j)))
+        have hk2 : Q.eqv (sumQ inst.n (fun j => Q.mul (P i k) (Q.mul (Qmat k j) (sol.u j))))
+                         (sumQ inst.n (fun j => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j))) := by
+          suffices ∀ t, Q.eqv (sumQ t (fun j => Q.mul (P i k) (Q.mul (Qmat k j) (sol.u j))))
+                              (sumQ t (fun j => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j))) from this inst.n
+          intro t; induction t with
+          | zero => exact q_eqv_refl Q.zero
+          | succ j ihj =>
+            unfold sumQ
+            exact q_eqv_add _ _ _ _ ihj (q_eqv_symm _ _ (q_mul_assoc (P i k) (Qmat k j) (sol.u j)))
+        exact q_eqv_add _ _ _ _ ih (q_eqv_trans _ _ _ hk1 hk2)
+    have h2 := sumQ_swap r inst.n (fun k j => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j))
+    have h3 : Q.eqv (sumQ inst.n (fun j => sumQ r (fun k => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j))))
+                    (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j))) := by
+      suffices ∀ t, Q.eqv (sumQ t (fun j => sumQ r (fun k => Q.mul (Q.mul (P i k) (Qmat k j)) (sol.u j))))
+                          (sumQ t (fun j => Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j))) from this inst.n
+      intro t; induction t with
+      | zero => exact q_eqv_refl Q.zero
+      | succ j ihj =>
+        unfold sumQ
+        exact q_eqv_add _ _ _ _ ihj (sumQ_mul_right r (fun k => Q.mul (P i k) (Qmat k j)) (sol.u j))
+    exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 h3)
+  have hdiff_eq :
+      Q.eqv (Q.sub (margin inst sol i) (projMargin inst r P Qmat sol i))
+            (sumQ inst.n (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j))) := by
+    have hcancel_yb := q_sub_add_right_cancel
+      (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j)))
+      (sumQ r (fun k => Q.mul (P i k) (projW inst.n Qmat sol.u k)))
+      (Q.mul (inst.y i) sol.b)
+    have hsub_pq :
+        Q.eqv (Q.sub (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j)))
+                     (sumQ r (fun k => Q.mul (P i k) (projW inst.n Qmat sol.u k))))
+              (Q.sub (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j)))
+                     (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j)))) := by
+      have hn : Q.eqv (Q.neg (sumQ r (fun k => Q.mul (P i k) (projW inst.n Qmat sol.u k))))
+                      (Q.neg (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j)))) := by
+        simp only [Q.eqv, Q.neg]
+        have h := hPQ_swap
+        unfold Q.eqv at h
+        rw [Int.neg_mul, Int.neg_mul, h]
+      exact q_eqv_add _ _ _ _ (q_eqv_refl _) hn
+    have hsub_sum := q_eqv_symm _ _ (sumQ_sub inst.n (fun j => Q.mul (inst.A i j) (sol.u j))
+                       (fun j => Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j)))
+    have hsub_pt :
+        Q.eqv (sumQ inst.n (fun j => Q.sub (Q.mul (inst.A i j) (sol.u j))
+                                          (Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j))))
+              (sumQ inst.n (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j))) := by
+      suffices ∀ t,
+        Q.eqv (sumQ t (fun j => Q.sub (Q.mul (inst.A i j) (sol.u j))
+                                      (Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j))))
+              (sumQ t (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j))) from this inst.n
+      intro t; induction t with
+      | zero => exact q_eqv_refl Q.zero
+      | succ j ihj =>
+        unfold sumQ
+        have hj : Q.eqv (Q.sub (Q.mul (inst.A i j) (sol.u j))
+                               (Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j)))
+                        (Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j)) := by
+          have c1 : Q.eqv (Q.mul (inst.A i j) (sol.u j)) (Q.mul (sol.u j) (inst.A i j)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+          have c2 : Q.eqv (Q.neg (Q.mul (sumQ r (fun k => Q.mul (P i k) (Qmat k j))) (sol.u j)))
+                          (Q.neg (Q.mul (sol.u j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j))))) := by
+            simp only [Q.eqv, Q.mul, Q.neg]; rw [Int.neg_mul, Int.neg_mul]; congr 1; ac_rfl
+          have c3 := q_eqv_add _ _ _ _ c1 c2
+          have c4 := q_eqv_symm _ _ (q_mul_sub_left (sol.u j) (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j))))
+          have c5 : Q.eqv (Q.mul (sol.u j) (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))))
+                          (Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j)) := by
+            simp only [Q.eqv, Q.mul]; ac_rfl
+          exact q_eqv_trans _ _ _ c3 (q_eqv_trans _ _ _ c4 c5)
+        exact q_eqv_add _ _ _ _ ihj hj
+    exact q_eqv_trans _ _ _ hcancel_yb (q_eqv_trans _ _ _ hsub_pq (q_eqv_trans _ _ _ hsub_sum hsub_pt))
+  have hup_sum :
+      Q.le (sumQ inst.n (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j)))
+           delta := by
+    have h1 : Q.le (sumQ inst.n (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j)))
+                   (sumQ inst.n (fun j => Q.mul eps (Q.abs (sol.u j)))) := by
+      apply sumQ_le; intro j hj
+      exact (q_abs_mul_le _ (sol.u j) eps (hres j hj)).2
+    exact q_le_trans _ _ _ h1 hsum_eps
+  have hlo_sum :
+      Q.le (Q.neg delta)
+           (sumQ inst.n (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j))) := by
+    have h1 : Q.le (sumQ inst.n (fun j => Q.neg (Q.mul eps (Q.abs (sol.u j)))))
+                   (sumQ inst.n (fun j => Q.mul (Q.sub (inst.A i j) (sumQ r (fun k => Q.mul (P i k) (Qmat k j)))) (sol.u j))) := by
+      apply sumQ_le; intro j hj
+      exact (q_abs_mul_le _ (sol.u j) eps (hres j hj)).1
+    have h2 : Q.le (Q.neg delta) (Q.neg (sumQ inst.n (fun j => Q.mul eps (Q.abs (sol.u j))))) :=
+      q_neg_le_neg _ _ hsum_eps
+    have h3 := q_eqv_symm _ _ (sumQ_neg inst.n (fun j => Q.mul eps (Q.abs (sol.u j))))
+    exact q_le_trans _ _ _ h2 (q_le_trans _ _ _ (q_eqv_le _ _ h3) h1)
+  constructor
+  · have h1 := q_le_trans _ _ _ hlo_sum (q_eqv_le _ _ (q_eqv_symm _ _ hdiff_eq))
+    have h2 := q_add_le_add _ _ _ _ (q_le_refl (projMargin inst r P Qmat sol i)) h1
+    exact q_le_trans _ _ _ h2 (q_eqv_le _ _ (q_add_sub_cancel _ _))
+  · have h1 := q_le_trans _ _ _ (q_eqv_le _ _ hdiff_eq) hup_sum
+    have h2 := q_add_le_add _ _ _ _ (q_le_refl (projMargin inst r P Qmat sol i)) h1
+    exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ (q_add_sub_cancel _ _))) h2
+
+theorem root_box_dual_sound (n : Nat) (nu pm : Nat → Q) (dom target : Q)
+    (hnu : ∀ i, i < n → Q.le Q.zero (nu i))
+    (hpm : ∀ i, i < n → Q.le dom (pm i))
+    (hstat : Q.eqv (sumQ n (fun i => Q.mul (nu i) (pm i))) target) :
+    Q.le (Q.mul dom (sumQ n nu)) target := by
+  have h1 : Q.le (sumQ n (fun i => Q.mul (nu i) dom)) (sumQ n (fun i => Q.mul (nu i) (pm i))) := by
+    apply sumQ_le; intro i hi
+    exact q_mul_le_mul_left (nu i) dom (pm i) (hnu i hi) (hpm i hi)
+  have h2 := sumQ_mul_right n nu dom
+  have h3 : Q.eqv (Q.mul dom (sumQ n nu)) (Q.mul (sumQ n nu) dom) := by simp only [Q.eqv, Q.mul]; ac_rfl
+  exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_trans _ _ _ h3 (q_eqv_symm _ _ h2))) (q_le_trans _ _ _ h1 (q_eqv_le _ _ hstat))
+
+theorem gauge_l1_sound (inst : SVMInstance) (sol : SVMSolution)
+    (r : Nat) (Qmat : Nat → Nat → Q) (g : Nat → Q)
+    (hfeas : Feasible inst sol)
+    (hg : ∀ j, j < inst.n → Q.le (Q.abs (sumQ r (fun k => Q.mul (g k) (Qmat k j)))) (inst.cs j)) :
+    Q.le (sumQ r (fun k => Q.mul (g k) (projW inst.n Qmat sol.u k)))
+         (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+  have hswap :
+      Q.eqv (sumQ r (fun k => Q.mul (g k) (projW inst.n Qmat sol.u k)))
+            (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (g k) (Qmat k j))) (sol.u j))) := by
+    have h1 : Q.eqv (sumQ r (fun k => Q.mul (g k) (sumQ inst.n (fun j => Q.mul (Qmat k j) (sol.u j)))))
+                    (sumQ r (fun k => sumQ inst.n (fun j => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j)))) := by
+      suffices ∀ m, Q.eqv (sumQ m (fun k => Q.mul (g k) (sumQ inst.n (fun j => Q.mul (Qmat k j) (sol.u j)))))
+                          (sumQ m (fun k => sumQ inst.n (fun j => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j)))) from this r
+      intro m; induction m with
+      | zero => exact q_eqv_refl Q.zero
+      | succ k ih =>
+        unfold sumQ
+        have hk1 := q_eqv_symm _ _ (sumQ_mul_left inst.n (g k) (fun j => Q.mul (Qmat k j) (sol.u j)))
+        have hk2 : Q.eqv (sumQ inst.n (fun j => Q.mul (g k) (Q.mul (Qmat k j) (sol.u j))))
+                         (sumQ inst.n (fun j => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j))) := by
+          suffices ∀ t, Q.eqv (sumQ t (fun j => Q.mul (g k) (Q.mul (Qmat k j) (sol.u j))))
+                              (sumQ t (fun j => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j))) from this inst.n
+          intro t; induction t with
+          | zero => exact q_eqv_refl Q.zero
+          | succ j ihj =>
+            unfold sumQ
+            exact q_eqv_add _ _ _ _ ihj (q_eqv_symm _ _ (q_mul_assoc (g k) (Qmat k j) (sol.u j)))
+        exact q_eqv_add _ _ _ _ ih (q_eqv_trans _ _ _ hk1 hk2)
+    have h2 := sumQ_swap r inst.n (fun k j => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j))
+    have h3 : Q.eqv (sumQ inst.n (fun j => sumQ r (fun k => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j))))
+                    (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (g k) (Qmat k j))) (sol.u j))) := by
+      suffices ∀ t, Q.eqv (sumQ t (fun j => sumQ r (fun k => Q.mul (Q.mul (g k) (Qmat k j)) (sol.u j))))
+                          (sumQ t (fun j => Q.mul (sumQ r (fun k => Q.mul (g k) (Qmat k j))) (sol.u j))) from this inst.n
+      intro t; induction t with
+      | zero => exact q_eqv_refl Q.zero
+      | succ j ihj =>
+        unfold sumQ
+        exact q_eqv_add _ _ _ _ ihj (sumQ_mul_right r (fun k => Q.mul (g k) (Qmat k j)) (sol.u j))
+    exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 h3)
+  have hle :
+      Q.le (sumQ inst.n (fun j => Q.mul (sumQ r (fun k => Q.mul (g k) (Qmat k j))) (sol.u j)))
+           (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+    apply sumQ_le; intro j hj
+    have h1 := q_mul_le_abs_mul (sumQ r (fun k => Q.mul (g k) (Qmat k j))) (sol.u j) (sol.s j)
+                 (hfeas.2.1 j hj).1 (hfeas.2.1 j hj).2
+    have h2 : Q.le (Q.mul (Q.abs (sumQ r (fun k => Q.mul (g k) (Qmat k j)))) (sol.s j))
+                   (Q.mul (inst.cs j) (sol.s j)) := by
+      have hc := q_mul_le_mul_left (sol.s j) _ (inst.cs j) (hfeas.1 j hj) (hg j hj)
+      have c1 : Q.eqv (Q.mul (Q.abs (sumQ r (fun k => Q.mul (g k) (Qmat k j)))) (sol.s j))
+                      (Q.mul (sol.s j) (Q.abs (sumQ r (fun k => Q.mul (g k) (Qmat k j))))) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      have c2 : Q.eqv (Q.mul (sol.s j) (inst.cs j)) (Q.mul (inst.cs j) (sol.s j)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+      exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+    exact q_le_trans _ _ _ h1 h2
+  exact q_le_trans _ _ _ (q_eqv_le _ _ hswap) hle
+
+/-! #### 6.3 Exact Raw-MPS Incumbent-Cell Closure Lemma -/
+
+def incDualRowVal (inst : SVMInstance) (z1 : Nat → Bool) (alpha : Nat → Q) (i : Nat) : Q :=
+  if z1 i then Q.sub (inst.cz i) (Q.mul (Q.sub inst.bigM Q.one) (alpha i)) else alpha i
+
+theorem incumbent_cell_closure_sound (inst : SVMInstance) (sol : SVMSolution)
+    (z1 : Nat → Bool) (alpha : Nat → Q)
+    (hfeas : Feasible inst sol)
+    (hcx : ∀ i, i < inst.n → Q.le Q.zero (inst.cx i))
+    (halpha_nn : ∀ i, i < inst.n → Q.le Q.zero (alpha i))
+    (halpha_ub : ∀ i, i < inst.n → Q.le (alpha i) (inst.cx i))
+    (hdual_A : ∀ j, j < inst.n → Q.le (Q.abs (sumQ inst.n (fun i => Q.mul (alpha i) (inst.A i j)))) (inst.cs j))
+    (hdual_y : Q.eqv (sumQ inst.n (fun i => Q.mul (alpha i) (inst.y i))) Q.zero)
+    (hz1_forced : ∀ i, i < inst.n → z1 i = true → Q.lt (margin inst sol i) (Q.ofInt (-1)))
+    (hz0_safe : ∀ i, i < inst.n → z1 i = false →
+      Q.le (Q.mul (alpha i) (Q.sub Q.one (margin inst sol i))) (inst.cz i)) :
+    Q.le (sumQ inst.n (incDualRowVal inst z1 alpha)) (svmObj inst sol) := by
+  have hrow_pt : ∀ i, i < inst.n →
+      Q.le (Q.sub (incDualRowVal inst z1 alpha i) (Q.mul (alpha i) (margin inst sol i)))
+           (rowCost inst sol i) := by
+    intro i hi
+    unfold incDualRowVal rowCost
+    cases hz1b : z1 i with
+    | true =>
+      simp
+      have hsolz1 : sol.z i = 1 := feasible_forced_z1 inst sol i hfeas hi (hz1_forced i hi hz1b)
+      have hex := feasible_z1_excess inst sol i hfeas hi hsolz1
+      have h1 := q_mul_le_mul_left (alpha i) _ (sol.xi i) (halpha_nn i hi) hex
+      have h2 : Q.le (Q.mul (alpha i) (sol.xi i)) (Q.mul (inst.cx i) (sol.xi i)) := by
+        have hc := q_mul_le_mul_left (sol.xi i) (alpha i) (inst.cx i) (hfeas.2.2.1 i hi).1 (halpha_ub i hi)
+        have c1 : Q.eqv (Q.mul (alpha i) (sol.xi i)) (Q.mul (sol.xi i) (alpha i)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+        have c2 : Q.eqv (Q.mul (sol.xi i) (inst.cx i)) (Q.mul (inst.cx i) (sol.xi i)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+        exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+      have h4 := q_add_le_add _ _ _ _ (q_le_trans _ _ _ h1 h2) (q_le_refl (inst.cz i))
+      have hcz_eq : Q.eqv (Q.add (Q.mul (inst.cx i) (sol.xi i)) (inst.cz i))
+                          (Q.add (Q.mul (inst.cx i) (sol.xi i)) (Q.mul (inst.cz i) (Q.ofInt (sol.z i)))) := by
+        rw [hsolz1]; exact q_eqv_add _ _ _ _ (q_eqv_refl _) (q_eqv_symm _ _ (q_mul_one_right (inst.cz i)))
+      have hL_eq :
+          Q.eqv (Q.sub (Q.sub (inst.cz i) (Q.mul (Q.sub inst.bigM Q.one) (alpha i)))
+                       (Q.mul (alpha i) (margin inst sol i)))
+                (Q.add (Q.mul (alpha i) (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))) (inst.cz i)) := by
+        have e1 := q_mul_sub_left (alpha i) (Q.sub Q.one inst.bigM) (margin inst sol i)
+        have e2 : Q.eqv (Q.mul (alpha i) (Q.sub Q.one inst.bigM))
+                        (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i))) := by
+          have c1 : Q.eqv (Q.mul (alpha i) (Q.sub Q.one inst.bigM)) (Q.mul (Q.sub Q.one inst.bigM) (alpha i)) := by
+            simp only [Q.eqv, Q.mul]; ac_rfl
+          have c2 := q_eqv_mul_right _ _ (alpha i) (q_eqv_symm _ _ (q_neg_sub_flip inst.bigM Q.one))
+          have c3 : Q.eqv (Q.mul (Q.neg (Q.sub inst.bigM Q.one)) (alpha i)) (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i))) := by
+            simp only [Q.eqv, Q.mul, Q.neg]; rw [Int.neg_mul]
+          exact q_eqv_trans _ _ _ c1 (q_eqv_trans _ _ _ c2 c3)
+        have e3 := q_eqv_trans _ _ _ e1 (q_eqv_add _ _ _ _ e2 (q_eqv_refl _))
+        have e4 := q_eqv_add _ _ _ _ e3 (q_eqv_refl (inst.cz i))
+        have e5 : Q.eqv (Q.sub (Q.sub (inst.cz i) (Q.mul (Q.sub inst.bigM Q.one) (alpha i)))
+                               (Q.mul (alpha i) (margin inst sol i)))
+                        (Q.add (Q.sub (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i)))
+                                      (Q.mul (alpha i) (margin inst sol i)))
+                               (inst.cz i)) := by
+          unfold Q.sub
+          have c1 := q_add_comm (inst.cz i) (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i)))
+          have c2 := q_eqv_add _ _ _ _ c1 (q_eqv_refl (Q.neg (Q.mul (alpha i) (margin inst sol i))))
+          have c3 := q_add_assoc (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i))) (inst.cz i) (Q.neg (Q.mul (alpha i) (margin inst sol i)))
+          have c4 := q_eqv_add _ _ _ _ (q_eqv_refl (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i)))) (q_add_comm (inst.cz i) (Q.neg (Q.mul (alpha i) (margin inst sol i))))
+          have c5 := q_eqv_symm _ _ (q_add_assoc (Q.neg (Q.mul (Q.sub inst.bigM Q.one) (alpha i))) (Q.neg (Q.mul (alpha i) (margin inst sol i))) (inst.cz i))
+          exact q_eqv_trans _ _ _ c2 (q_eqv_trans _ _ _ c3 (q_eqv_trans _ _ _ c4 c5))
+        exact q_eqv_trans _ _ _ e5 (q_eqv_symm _ _ e4)
+      exact q_le_trans _ _ _ (q_eqv_le _ _ hL_eq) (q_le_trans _ _ _ h4 (q_eqv_le _ _ hcz_eq))
+    | false =>
+      simp
+      have hL_eq : Q.eqv (Q.sub (alpha i) (Q.mul (alpha i) (margin inst sol i)))
+                         (Q.mul (alpha i) (Q.sub Q.one (margin inst sol i))) := by
+        have e1 := q_mul_sub_left (alpha i) Q.one (margin inst sol i)
+        have e2 := q_eqv_add _ _ _ _ (q_mul_one_right (alpha i)) (q_eqv_refl (Q.neg (Q.mul (alpha i) (margin inst sol i))))
+        exact q_eqv_symm _ _ (q_eqv_trans _ _ _ e1 e2)
+      cases hfeas.2.2.2.1 i hi with
+      | inl hz0 =>
+        have hhinge := feasible_z0_hinge inst sol i hfeas hi hz0
+        have h1 := q_mul_le_mul_left (alpha i) _ (sol.xi i) (halpha_nn i hi) hhinge
+        have h2 : Q.le (Q.mul (alpha i) (sol.xi i)) (Q.mul (inst.cx i) (sol.xi i)) := by
+          have hc := q_mul_le_mul_left (sol.xi i) (alpha i) (inst.cx i) (hfeas.2.2.1 i hi).1 (halpha_ub i hi)
+          have c1 : Q.eqv (Q.mul (alpha i) (sol.xi i)) (Q.mul (sol.xi i) (alpha i)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+          have c2 : Q.eqv (Q.mul (sol.xi i) (inst.cx i)) (Q.mul (inst.cx i) (sol.xi i)) := by simp only [Q.eqv, Q.mul]; ac_rfl
+          exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ c2))
+        have h3 : Q.eqv (Q.mul (inst.cx i) (sol.xi i))
+                        (Q.add (Q.mul (inst.cx i) (sol.xi i)) (Q.mul (inst.cz i) (Q.ofInt (sol.z i)))) := by
+          rw [hz0]
+          exact q_eqv_symm _ _ (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_mul_zero_right (inst.cz i))) (q_add_zero_right _))
+        exact q_le_trans _ _ _ (q_eqv_le _ _ hL_eq) (q_le_trans _ _ _ h1 (q_le_trans _ _ _ h2 (q_eqv_le _ _ h3)))
+      | inr hz1 =>
+        have hsafe := hz0_safe i hi hz1b
+        have hxi_nn := q_mul_nonneg _ _ (hcx i hi) (hfeas.2.2.1 i hi).1
+        have hcz_eq : Q.eqv (inst.cz i) (Q.mul (inst.cz i) (Q.ofInt (sol.z i))) := by
+          rw [hz1]; exact q_eqv_symm _ _ (q_mul_one_right (inst.cz i))
+        have h1 := q_add_le_add Q.zero _ (inst.cz i) _ hxi_nn (q_eqv_le _ _ hcz_eq)
+        have h2 := q_eqv_le _ _ (q_eqv_symm _ _ (q_add_zero_left (inst.cz i)))
+        exact q_le_trans _ _ _ (q_eqv_le _ _ hL_eq) (q_le_trans _ _ _ hsafe (q_le_trans _ _ _ h2 h1))
+  have hsum_rows :
+      Q.le (Q.sub (sumQ inst.n (incDualRowVal inst z1 alpha))
+                  (sumQ inst.n (fun i => Q.mul (alpha i) (margin inst sol i))))
+           (Q.add (sumQ inst.n (fun i => Q.mul (inst.cx i) (sol.xi i)))
+                  (sumQ inst.n (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i))))) := by
+    have h1 : Q.le (sumQ inst.n (fun i => Q.sub (incDualRowVal inst z1 alpha i) (Q.mul (alpha i) (margin inst sol i))))
+                   (sumQ inst.n (rowCost inst sol)) := sumQ_le inst.n _ _ hrow_pt
+    have h2 := sumQ_sub inst.n (incDualRowVal inst z1 alpha) (fun i => Q.mul (alpha i) (margin inst sol i))
+    have h3 := sumQ_add inst.n (fun i => Q.mul (inst.cx i) (sol.xi i)) (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i)))
+    exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ h2)) (q_le_trans _ _ _ h1 (q_eqv_le _ _ h3))
+  have hmargin_le_s :
+      Q.le (sumQ inst.n (fun i => Q.mul (alpha i) (margin inst sol i)))
+           (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+    have hsplit :
+        Q.eqv (sumQ inst.n (fun i => Q.mul (alpha i) (margin inst sol i)))
+              (Q.add (sumQ inst.n (fun i => Q.mul (alpha i) (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j)))))
+                     (sumQ inst.n (fun i => Q.mul (alpha i) (Q.mul (inst.y i) sol.b)))) := by
+      have hp : Q.eqv (sumQ inst.n (fun i => Q.mul (alpha i) (margin inst sol i)))
+                      (sumQ inst.n (fun i => Q.add (Q.mul (alpha i) (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))))
+                                                   (Q.mul (alpha i) (Q.mul (inst.y i) sol.b)))) := by
+        suffices ∀ t, Q.eqv (sumQ t (fun i => Q.mul (alpha i) (margin inst sol i)))
+                            (sumQ t (fun i => Q.add (Q.mul (alpha i) (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j))))
+                                                    (Q.mul (alpha i) (Q.mul (inst.y i) sol.b)))) from this inst.n
+        intro t; induction t with
+        | zero => exact q_eqv_refl Q.zero
+        | succ k ihk => unfold sumQ; exact q_eqv_add _ _ _ _ ihk (q_mul_add_left _ _ _)
+      exact q_eqv_trans _ _ _ hp (sumQ_add inst.n _ _)
+    have hb_zero : Q.eqv (sumQ inst.n (fun i => Q.mul (alpha i) (Q.mul (inst.y i) sol.b))) Q.zero := by
+      have h1 : Q.eqv (sumQ inst.n (fun i => Q.mul (alpha i) (Q.mul (inst.y i) sol.b)))
+                      (sumQ inst.n (fun i => Q.mul (Q.mul (alpha i) (inst.y i)) sol.b)) := by
+        suffices ∀ t, Q.eqv (sumQ t (fun i => Q.mul (alpha i) (Q.mul (inst.y i) sol.b)))
+                            (sumQ t (fun i => Q.mul (Q.mul (alpha i) (inst.y i)) sol.b)) from this inst.n
+        intro t; induction t with
+        | zero => exact q_eqv_refl Q.zero
+        | succ k ihk => unfold sumQ; exact q_eqv_add _ _ _ _ ihk (q_eqv_symm _ _ (q_mul_assoc _ _ _))
+      have h2 := sumQ_mul_right inst.n (fun i => Q.mul (alpha i) (inst.y i)) sol.b
+      have h3 := q_eqv_mul_right _ _ sol.b hdual_y
+      exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 (q_eqv_trans _ _ _ h3 (q_mul_zero_left sol.b)))
+    have hA_le : Q.le (sumQ inst.n (fun i => Q.mul (alpha i) (sumQ inst.n (fun j => Q.mul (inst.A i j) (sol.u j)))))
+                      (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) :=
+      gauge_l1_sound inst sol inst.n inst.A alpha hfeas hdual_A
+    have hcomb := q_eqv_trans _ _ _ hsplit (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) hb_zero) (q_add_zero_right _))
+    exact q_le_trans _ _ _ (q_eqv_le _ _ hcomb) hA_le
+  have htot := q_add_le_add _ _ _ _ hmargin_le_s hsum_rows
+  have hL_cancel := q_add_sub_cancel (sumQ inst.n (fun i => Q.mul (alpha i) (margin inst sol i)))
+                                     (sumQ inst.n (incDualRowVal inst z1 alpha))
+  have hR_assoc : Q.eqv (Q.add (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j)))
+                               (Q.add (sumQ inst.n (fun i => Q.mul (inst.cx i) (sol.xi i)))
+                                      (sumQ inst.n (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i))))))
+                        (svmObj inst sol) :=
+    q_eqv_symm _ _ (q_add_assoc _ _ _)
+  exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ hL_cancel)) (q_le_trans _ _ _ htot (q_eqv_le _ _ hR_assoc))
+
+/-! #### 6.4 Exact R^d Box-Partition Tree Induction and Primal-Dual Global Optimality Closure -/
+
+def InBox (d : Nat) (lo hi v : Nat → Q) : Prop :=
+  ∀ c, c < d → Q.le (lo c) (v c) ∧ Q.le (v c) (hi c)
+
+def setCoord (f : Nat → Q) (c : Nat) (val : Q) (k : Nat) : Q :=
+  if k = c then val else f k
+
+theorem box_split_complete (d c : Nat) (lo hi v : Nat → Q) (thresh : Q)
+    (hin : InBox d lo hi v) :
+    InBox d lo (setCoord hi c thresh) v ∨ InBox d (setCoord lo c thresh) hi v := by
+  cases q_le_total (v c) thresh with
+  | inl hle =>
+    left
+    intro k hk
+    unfold setCoord
+    split
+    · rename_i hkc; subst hkc; exact ⟨(hin k hk).1, hle⟩
+    · exact hin k hk
+  | inr hge =>
+    right
+    intro k hk
+    unfold setCoord
+    split
+    · rename_i hkc; subst hkc; exact ⟨hge, (hin k hk).2⟩
+    · exact hin k hk
+
+inductive BoxTree where
+  | leaf : BoxTree
+  | split (coord : Nat) (thresh : Q) (left right : BoxTree) : BoxTree
+
+def BoxTreeValid (inst : SVMInstance) (d : Nat) (proj : SVMSolution → Nat → Q) (T : Q)
+    (lo hi : Nat → Q) : BoxTree → Prop
+  | BoxTree.leaf =>
+      ∀ sol, Feasible inst sol → Q.le (svmObj inst sol) T → InBox d lo hi (proj sol) → Q.le T (svmObj inst sol)
+  | BoxTree.split coord thresh left right =>
+      coord < d ∧
+      BoxTreeValid inst d proj T lo (setCoord hi coord thresh) left ∧
+      BoxTreeValid inst d proj T (setCoord lo coord thresh) hi right
+
+theorem box_tree_induction (inst : SVMInstance) (d : Nat) (proj : SVMSolution → Nat → Q) (T : Q)
+    (lo hi : Nat → Q) (t : BoxTree)
+    (hvalid : BoxTreeValid inst d proj T lo hi t) :
+    ∀ sol, Feasible inst sol → Q.le (svmObj inst sol) T → InBox d lo hi (proj sol) → Q.le T (svmObj inst sol) := by
+  induction t generalizing lo hi with
+  | leaf => exact hvalid
+  | split coord thresh left right ihl ihr =>
+    intro sol hfeas hobj hin
+    cases box_split_complete d coord lo hi (proj sol) thresh hin with
+    | inl hL => exact ihl lo (setCoord hi coord thresh) hvalid.2.1 sol hfeas hobj hL
+    | inr hR => exact ihr (setCoord lo coord thresh) hi hvalid.2.2 sol hfeas hobj hR
+
+theorem box_tree_global_bound (inst : SVMInstance) (d : Nat) (proj : SVMSolution → Nat → Q) (T : Q)
+    (rootLo rootHi : Nat → Q) (t : BoxTree)
+    (hroot : ∀ sol, Feasible inst sol → Q.le (svmObj inst sol) T → InBox d rootLo rootHi (proj sol))
+    (hvalid : BoxTreeValid inst d proj T rootLo rootHi t) :
+    ∀ sol, Feasible inst sol → Q.le T (svmObj inst sol) := by
+  intro sol hfeas
+  cases q_le_total (svmObj inst sol) T with
+  | inl hle => exact box_tree_induction inst d proj T rootLo rootHi t hvalid sol hfeas hle (hroot sol hfeas hle)
+  | inr hge => exact hge
+
+theorem exact_primal_dual_optimality (inst : SVMInstance) (solStar : SVMSolution) (T : Q)
+    (hdual : ∀ sol, Feasible inst sol → Q.le T (svmObj inst sol))
+    (hprimal : Feasible inst solStar)
+    (htight : Q.eqv (svmObj inst solStar) T) :
+    Feasible inst solStar ∧ (∀ sol, Feasible inst sol → Q.le (svmObj inst solStar) (svmObj inst sol)) := by
+  refine ⟨hprimal, ?_⟩
+  intro sol hfeas
+  exact q_le_trans _ T _ (q_eqv_le _ _ htight) (hdual sol hfeas)
+
+/-! #### 6.5 Composed End-to-End v2 Box-Partition Certificate Soundness -/
+
+theorem q_lt_of_le_of_lt (a b c : Q) (hab : Q.le a b) (hbc : Q.lt b c) : Q.lt a c := by
+  unfold Q.le Q.lt at *
+  have h1 : a.n * b.d * c.d ≤ b.n * a.d * c.d :=
+    Int.mul_le_mul_of_nonneg_right hab (Int.le_of_lt c.hd)
+  have h2 : b.n * c.d * a.d < c.n * b.d * a.d :=
+    Int.mul_lt_mul_of_pos_right hbc a.hd
+  have h3 : a.n * c.d * b.d < c.n * a.d * b.d := by
+    have e1 : a.n * c.d * b.d = a.n * b.d * c.d := by ac_rfl
+    have e2 : b.n * a.d * c.d = b.n * c.d * a.d := by ac_rfl
+    have e3 : c.n * b.d * a.d = c.n * a.d * b.d := by ac_rfl
+    rw [e1, ← e3]
+    exact Int.lt_of_le_of_lt h1 (by rw [e2]; exact h2)
+  exact Int.lt_of_mul_lt_mul_right h3 (Int.le_of_lt b.hd)
+
+theorem q_eqv_mul_left (c a b : Q) (hab : Q.eqv a b) : Q.eqv (Q.mul c a) (Q.mul c b) := by
+  have h1 : Q.eqv (Q.mul c a) (Q.mul a c) := by simp only [Q.eqv, Q.mul]; ac_rfl
+  have h2 := q_eqv_mul_right a b c hab
+  have h3 : Q.eqv (Q.mul b c) (Q.mul c b) := by simp only [Q.eqv, Q.mul]; ac_rfl
+  exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 h3)
+
+theorem q_eqv_neg (a b : Q) (hab : Q.eqv a b) : Q.eqv (Q.neg a) (Q.neg b) := by
+  simp only [Q.eqv, Q.neg] at *
+  rw [Int.neg_mul, Int.neg_mul, hab]
+
+theorem q_eqv_sub (a b c d : Q) (hab : Q.eqv a b) (hcd : Q.eqv c d) :
+    Q.eqv (Q.sub a c) (Q.sub b d) :=
+  q_eqv_add a b (Q.neg c) (Q.neg d) hab (q_eqv_neg c d hcd)
+
+theorem sumQ_eqv (n : Nat) (f g : Nat → Q) (h : ∀ i, i < n → Q.eqv (f i) (g i)) :
+    Q.eqv (sumQ n f) (sumQ n g) := by
+  induction n with
+  | zero => exact q_eqv_refl Q.zero
+  | succ k ih =>
+    unfold sumQ
+    exact q_eqv_add _ _ _ _
+      (ih (fun i hi => h i (Nat.lt_succ_of_lt hi)))
+      (h k (Nat.lt_succ_self k))
+
+theorem sumQ_indicator_one (d c : Nat) (f : Nat → Q) (hc : c < d) :
+    Q.eqv (sumQ d (fun k => Q.mul (if k = c then Q.one else Q.zero) (f k))) (f c) := by
+  induction d with
+  | zero => exact absurd hc (Nat.not_lt_zero c)
+  | succ m ih =>
+    unfold sumQ
+    cases Nat.decEq m c with
+    | isTrue hmc =>
+      subst hmc
+      have hpre : Q.eqv (sumQ m (fun k => Q.mul (if k = m then Q.one else Q.zero) (f k))) Q.zero := by
+        have hz : ∀ k, k < m → Q.eqv (Q.mul (if k = m then Q.one else Q.zero) (f k)) Q.zero := by
+          intro k hk
+          have hne : k ≠ m := Nat.ne_of_lt hk
+          simp [hne]
+          exact q_mul_zero_left (f k)
+        exact q_eqv_trans _ _ _ (sumQ_eqv m _ (fun _ => Q.zero) hz) (sumQ_zero_all m)
+      have hlast : Q.eqv (Q.mul (if m = m then Q.one else Q.zero) (f m)) (f m) := by
+        simp; exact q_mul_one_left (f m)
+      exact q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ hpre hlast) (q_add_zero_left (f m))
+    | isFalse hne =>
+      have hcm : c < m := by omega
+      have hpre := ih hcm
+      have hlast : Q.eqv (Q.mul (if m = c then Q.one else Q.zero) (f m)) Q.zero := by
+        simp [hne]; exact q_mul_zero_left (f m)
+      exact q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ hpre hlast) (q_add_zero_right (f c))
+
+theorem sumQ_indicator_neg_one (d c : Nat) (f : Nat → Q) (hc : c < d) :
+    Q.eqv (sumQ d (fun k => Q.mul (if k = c then Q.neg Q.one else Q.zero) (f k))) (Q.neg (f c)) := by
+  have hneg_each : ∀ k, k < d →
+      Q.eqv (Q.mul (if k = c then Q.neg Q.one else Q.zero) (f k))
+            (Q.neg (Q.mul (if k = c then Q.one else Q.zero) (f k))) := by
+    intro k _
+    split
+    · simp only [Q.eqv, Q.mul, Q.neg, Q.one]; rw [Int.neg_mul, Int.neg_mul]
+    · simp only [Q.eqv, Q.mul, Q.neg, Q.zero]; simp
+  have h1 := sumQ_eqv d _ _ hneg_each
+  have h2 := sumQ_neg d (fun k => Q.mul (if k = c then Q.one else Q.zero) (f k))
+  have h3 := q_eqv_neg _ _ (sumQ_indicator_one d c f hc)
+  exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 h3)
+
+def boxTermMin (a lo hi : Q) : Q :=
+  Q.min (Q.mul a lo) (Q.mul a hi)
+
+def boxTermMax (a lo hi : Q) : Q :=
+  Q.max (Q.mul a lo) (Q.mul a hi)
+
+def boxLinMin (d : Nat) (a lo hi : Nat → Q) : Q :=
+  sumQ d (fun k => boxTermMin (a k) (lo k) (hi k))
+
+def boxLinMax (d : Nat) (a lo hi : Nat → Q) : Q :=
+  sumQ d (fun k => boxTermMax (a k) (lo k) (hi k))
+
+theorem q_mul_in_interval (a lo hi x : Q) (hlo : Q.le lo x) (hhi : Q.le x hi) :
+    Q.le (boxTermMin a lo hi) (Q.mul a x) ∧ Q.le (Q.mul a x) (boxTermMax a lo hi) := by
+  cases q_le_total Q.zero a with
+  | inl ha_nn =>
+    have h1 : Q.le (Q.mul a lo) (Q.mul a x) := q_mul_le_mul_left a lo x ha_nn hlo
+    have h2 : Q.le (Q.mul a x) (Q.mul a hi) := q_mul_le_mul_left a x hi ha_nn hhi
+    exact ⟨q_le_trans _ _ _ (q_min_le_left _ _) h1, q_le_trans _ _ _ h2 (q_max_ge_right _ _)⟩
+  | inr ha_np =>
+    have hna_nn : Q.le Q.zero (Q.neg a) := by
+      have h0 := q_neg_le_neg a Q.zero ha_np
+      have hz : Q.eqv (Q.neg Q.zero) Q.zero := by simp only [Q.eqv, Q.neg, Q.zero]; decide
+      exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ hz)) h0
+    have hflip : ∀ u v, Q.le u v → Q.le (Q.mul a v) (Q.mul a u) := by
+      intro u v huv
+      have hm := q_mul_le_mul_left (Q.neg a) u v hna_nn huv
+      have hn := q_neg_le_neg _ _ hm
+      have eL : Q.eqv (Q.mul a v) (Q.neg (Q.mul (Q.neg a) v)) := by
+        simp only [Q.eqv, Q.mul, Q.neg, Int.neg_mul, Int.neg_neg]
+      have eR : Q.eqv (Q.neg (Q.mul (Q.neg a) u)) (Q.mul a u) := by
+        simp only [Q.eqv, Q.mul, Q.neg, Int.neg_mul, Int.neg_neg]
+      exact q_le_trans _ _ _ (q_eqv_le _ _ eL) (q_le_trans _ _ _ hn (q_eqv_le _ _ eR))
+    have h1 : Q.le (Q.mul a hi) (Q.mul a x) := hflip x hi hhi
+    have h2 : Q.le (Q.mul a x) (Q.mul a lo) := hflip lo x hlo
+    exact ⟨q_le_trans _ _ _ (q_min_le_right _ _) h1, q_le_trans _ _ _ h2 (q_max_ge_left _ _)⟩
+
+theorem box_lin_bounds (d : Nat) (a lo hi v : Nat → Q) (hin : InBox d lo hi v) :
+    Q.le (boxLinMin d a lo hi) (sumQ d (fun k => Q.mul (a k) (v k))) ∧
+    Q.le (sumQ d (fun k => Q.mul (a k) (v k))) (boxLinMax d a lo hi) := by
+  constructor
+  · apply sumQ_le; intro k hk
+    exact (q_mul_in_interval (a k) (lo k) (hi k) (v k) (hin k hk).1 (hin k hk).2).1
+  · apply sumQ_le; intro k hk
+    exact (q_mul_in_interval (a k) (lo k) (hi k) (v k) (hin k hk).1 (hin k hk).2).2
+
+structure V2Factor where
+  r : Nat
+  P : Nat → Nat → Q
+  Qmat : Nat → Nat → Q
+  eps : Q
+  delta : Q
+
+def V2FactorValid (inst : SVMInstance) (fac : V2Factor) (T : Q) : Prop :=
+  Q.le Q.two inst.bigM ∧
+  (∀ j, j < inst.n → Q.le Q.one (inst.cs j)) ∧
+  (∀ i, i < inst.n → Q.le Q.zero (inst.cx i)) ∧
+  (∀ i, i < inst.n → Q.le Q.zero (inst.cz i)) ∧
+  Q.le Q.zero fac.eps ∧
+  (∀ i, i < inst.n → ∀ j, j < inst.n →
+    Q.le (Q.abs (Q.sub (inst.A i j) (sumQ fac.r (fun k => Q.mul (fac.P i k) (fac.Qmat k j))))) fac.eps) ∧
+  Q.le (Q.mul fac.eps T) fac.delta
+
+def projCoord (inst : SVMInstance) (fac : V2Factor) (sol : SVMSolution) (k : Nat) : Q :=
+  if k < fac.r then projW inst.n fac.Qmat sol.u k else sol.b
+
+def projCoeff (inst : SVMInstance) (fac : V2Factor) (i k : Nat) : Q :=
+  if k < fac.r then fac.P i k else inst.y i
+
+theorem projMargin_eqv_sum (inst : SVMInstance) (fac : V2Factor) (sol : SVMSolution) (i : Nat) :
+    Q.eqv (projMargin inst fac.r fac.P fac.Qmat sol i)
+          (sumQ (fac.r + 1) (fun k => Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k))) := by
+  unfold projMargin
+  change Q.eqv (Q.add (sumQ fac.r (fun k => Q.mul (fac.P i k) (projW inst.n fac.Qmat sol.u k))) (Q.mul (inst.y i) sol.b))
+               (Q.add (sumQ fac.r (fun k => Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k))) (Q.mul (projCoeff inst fac i fac.r) (projCoord inst fac sol fac.r)))
+  have hpre :
+      Q.eqv (sumQ fac.r (fun k => Q.mul (fac.P i k) (projW inst.n fac.Qmat sol.u k)))
+            (sumQ fac.r (fun k => Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k))) := by
+    apply sumQ_eqv
+    intro k hk
+    unfold projCoeff projCoord
+    simp [hk]
+    exact q_eqv_refl _
+  have hlast :
+      Q.eqv (Q.mul (inst.y i) sol.b)
+            (Q.mul (projCoeff inst fac i fac.r) (projCoord inst fac sol fac.r)) := by
+    unfold projCoeff projCoord
+    simp
+    exact q_eqv_refl _
+  exact q_eqv_add _ _ _ _ hpre hlast
+
+def boxProjL (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q) (i : Nat) : Q :=
+  boxLinMin (fac.r + 1) (projCoeff inst fac i) lo hi
+
+def boxProjU (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q) (i : Nat) : Q :=
+  boxLinMax (fac.r + 1) (projCoeff inst fac i) lo hi
+
+def boxMarginL (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q) (i : Nat) : Q :=
+  Q.max (Q.sub (Q.ofInt (-1)) inst.bigM) (Q.sub (boxProjL inst fac lo hi i) fac.delta)
+
+def boxMarginU (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q) (i : Nat) : Q :=
+  Q.add (boxProjU inst fac lo hi i) fac.delta
+
+theorem box_margin_bounds (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (sol : SVMSolution) (i : Nat)
+    (hfac : V2FactorValid inst fac T)
+    (hfeas : Feasible inst sol)
+    (hobj : Q.le (svmObj inst sol) T)
+    (hin : InBox (fac.r + 1) lo hi (projCoord inst fac sol))
+    (hi_lt : i < inst.n) :
+    Q.le (boxMarginL inst fac lo hi i) (margin inst sol i) ∧
+    Q.le (margin inst sol i) (boxMarginU inst fac lo hi i) := by
+  have hM0 : Q.le Q.zero inst.bigM :=
+    q_le_trans Q.zero Q.two inst.bigM (by unfold Q.le Q.zero Q.two; decide) hfac.1
+  have hlin := box_lin_bounds (fac.r + 1) (projCoeff inst fac i) lo hi (projCoord inst fac sol) hin
+  have hpm_eq := projMargin_eqv_sum inst fac sol i
+  have hpm_lo : Q.le (boxProjL inst fac lo hi i) (projMargin inst fac.r fac.P fac.Qmat sol i) :=
+    q_le_trans _ _ _ hlin.1 (q_eqv_le _ _ (q_eqv_symm _ _ hpm_eq))
+  have hpm_hi : Q.le (projMargin inst fac.r fac.P fac.Qmat sol i) (boxProjU inst fac lo hi i) :=
+    q_le_trans _ _ _ (q_eqv_le _ _ hpm_eq) hlin.2
+  have hres := rank_residual_absorption inst sol fac.r fac.P fac.Qmat fac.eps fac.delta T i
+    hfeas hfac.2.1 hfac.2.2.1 hfac.2.2.2.1 hfac.2.2.2.2.1 (hfac.2.2.2.2.2.1 i hi_lt) hfac.2.2.2.2.2.2 hobj
+  have hdom := feasible_margin_ge_domain inst sol i hfeas hi_lt hM0
+  have hraw_lo : Q.le (Q.sub (boxProjL inst fac lo hi i) fac.delta) (margin inst sol i) :=
+    q_le_trans _ _ _ (q_sub_le_sub _ _ _ _ hpm_lo (q_le_refl fac.delta)) hres.1
+  have hraw_hi : Q.le (margin inst sol i) (boxMarginU inst fac lo hi i) :=
+    q_le_trans _ _ _ hres.2 (q_add_le_add _ _ _ _ hpm_hi (q_le_refl fac.delta))
+  constructor
+  · unfold boxMarginL Q.max
+    split
+    · exact hraw_lo
+    · exact hdom
+  · exact hraw_hi
+
+structure V2RootBoxCert where
+  rootLo : Nat → Q
+  rootHi : Nat → Q
+  nuLo : Nat → Nat → Q
+  nuHi : Nat → Nat → Q
+
+def V2RootBoxValid (inst : SVMInstance) (fac : V2Factor) (rc : V2RootBoxCert) : Prop :=
+  ∀ c, c < fac.r + 1 →
+    (∀ i, i < inst.n → Q.le Q.zero (rc.nuLo c i)) ∧
+    (∀ k, k < fac.r + 1 →
+      Q.eqv (sumQ inst.n (fun i => Q.mul (rc.nuLo c i) (projCoeff inst fac i k)))
+            (if k = c then Q.one else Q.zero)) ∧
+    Q.le (rc.rootLo c)
+         (Q.mul (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) fac.delta) (sumQ inst.n (rc.nuLo c))) ∧
+    (∀ i, i < inst.n → Q.le Q.zero (rc.nuHi c i)) ∧
+    (∀ k, k < fac.r + 1 →
+      Q.eqv (sumQ inst.n (fun i => Q.mul (rc.nuHi c i) (projCoeff inst fac i k)))
+            (if k = c then Q.neg Q.one else Q.zero)) ∧
+    Q.le (Q.neg (rc.rootHi c))
+         (Q.mul (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) fac.delta) (sumQ inst.n (rc.nuHi c)))
+
+theorem v2_root_box_sound (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (rc : V2RootBoxCert) (sol : SVMSolution)
+    (hfac : V2FactorValid inst fac T)
+    (hrc : V2RootBoxValid inst fac rc)
+    (hfeas : Feasible inst sol)
+    (hobj : Q.le (svmObj inst sol) T) :
+    InBox (fac.r + 1) rc.rootLo rc.rootHi (projCoord inst fac sol) := by
+  have hM0 : Q.le Q.zero inst.bigM :=
+    q_le_trans Q.zero Q.two inst.bigM (by unfold Q.le Q.zero Q.two; decide) hfac.1
+  have hpm_dom : ∀ i, i < inst.n →
+      Q.le (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) fac.delta)
+           (projMargin inst fac.r fac.P fac.Qmat sol i) := by
+    intro i hi
+    have hdom := feasible_margin_ge_domain inst sol i hfeas hi hM0
+    have hres := rank_residual_absorption inst sol fac.r fac.P fac.Qmat fac.eps fac.delta T i
+      hfeas hfac.2.1 hfac.2.2.1 hfac.2.2.2.1 hfac.2.2.2.2.1 (hfac.2.2.2.2.2.1 i hi) hfac.2.2.2.2.2.2 hobj
+    have h1 := q_le_trans _ _ _ hdom hres.2
+    have h2 := q_add_le_add _ _ (Q.neg fac.delta) (Q.neg fac.delta) h1 (q_le_refl _)
+    have h3 : Q.eqv (Q.add (Q.add (projMargin inst fac.r fac.P fac.Qmat sol i) fac.delta) (Q.neg fac.delta))
+                    (projMargin inst fac.r fac.P fac.Qmat sol i) := by
+      have a1 := q_add_assoc (projMargin inst fac.r fac.P fac.Qmat sol i) fac.delta (Q.neg fac.delta)
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_add_neg_self _)) (q_add_zero_right _))
+    exact q_le_trans _ _ _ h2 (q_eqv_le _ _ h3)
+  have hlin_swap : ∀ nu : Nat → Q,
+      Q.eqv (sumQ inst.n (fun i => Q.mul (nu i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+            (sumQ (fac.r + 1) (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (nu i) (projCoeff inst fac i k)))
+                                              (projCoord inst fac sol k))) := by
+    intro nu
+    have h1 : Q.eqv (sumQ inst.n (fun i => Q.mul (nu i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+                    (sumQ inst.n (fun i => sumQ (fac.r + 1) (fun k => Q.mul (Q.mul (nu i) (projCoeff inst fac i k)) (projCoord inst fac sol k)))) := by
+      apply sumQ_eqv; intro i _
+      have a1 := q_eqv_mul_left (nu i) _ _ (projMargin_eqv_sum inst fac sol i)
+      have a2 := q_eqv_symm _ _ (sumQ_mul_left (fac.r + 1) (nu i) (fun k => Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k)))
+      have a3 : Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (nu i) (Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k))))
+                      (sumQ (fac.r + 1) (fun k => Q.mul (Q.mul (nu i) (projCoeff inst fac i k)) (projCoord inst fac sol k))) := by
+        apply sumQ_eqv; intro k _
+        exact q_eqv_symm _ _ (q_mul_assoc _ _ _)
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 a3)
+    have h2 := sumQ_swap inst.n (fac.r + 1) (fun i k => Q.mul (Q.mul (nu i) (projCoeff inst fac i k)) (projCoord inst fac sol k))
+    have h3 : Q.eqv (sumQ (fac.r + 1) (fun k => sumQ inst.n (fun i => Q.mul (Q.mul (nu i) (projCoeff inst fac i k)) (projCoord inst fac sol k))))
+                    (sumQ (fac.r + 1) (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (nu i) (projCoeff inst fac i k))) (projCoord inst fac sol k))) := by
+      apply sumQ_eqv; intro k _
+      exact sumQ_mul_right inst.n (fun i => Q.mul (nu i) (projCoeff inst fac i k)) (projCoord inst fac sol k)
+    exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 h3)
+  intro c hc
+  have hrc_c := hrc c hc
+  constructor
+  · have hstat_lo :
+        Q.eqv (sumQ inst.n (fun i => Q.mul (rc.nuLo c i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+              (projCoord inst fac sol c) := by
+      have s1 := hlin_swap (rc.nuLo c)
+      have s2 : Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (rc.nuLo c i) (projCoeff inst fac i k))) (projCoord inst fac sol k)))
+                      (sumQ (fac.r + 1) (fun k => Q.mul (if k = c then Q.one else Q.zero) (projCoord inst fac sol k))) := by
+        apply sumQ_eqv; intro k hk
+        exact q_eqv_mul_right _ _ _ (hrc_c.2.1 k hk)
+      exact q_eqv_trans _ _ _ s1 (q_eqv_trans _ _ _ s2 (sumQ_indicator_one (fac.r + 1) c (projCoord inst fac sol) hc))
+    have hbd := root_box_dual_sound inst.n (rc.nuLo c) (projMargin inst fac.r fac.P fac.Qmat sol)
+      (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) fac.delta) (projCoord inst fac sol c)
+      hrc_c.1 hpm_dom hstat_lo
+    exact q_le_trans _ _ _ hrc_c.2.2.1 hbd
+  · have hstat_hi :
+        Q.eqv (sumQ inst.n (fun i => Q.mul (rc.nuHi c i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+              (Q.neg (projCoord inst fac sol c)) := by
+      have s1 := hlin_swap (rc.nuHi c)
+      have s2 : Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (rc.nuHi c i) (projCoeff inst fac i k))) (projCoord inst fac sol k)))
+                      (sumQ (fac.r + 1) (fun k => Q.mul (if k = c then Q.neg Q.one else Q.zero) (projCoord inst fac sol k))) := by
+        apply sumQ_eqv; intro k hk
+        exact q_eqv_mul_right _ _ _ (hrc_c.2.2.2.2.1 k hk)
+      exact q_eqv_trans _ _ _ s1 (q_eqv_trans _ _ _ s2 (sumQ_indicator_neg_one (fac.r + 1) c (projCoord inst fac sol) hc))
+    have hbd := root_box_dual_sound inst.n (rc.nuHi c) (projMargin inst fac.r fac.P fac.Qmat sol)
+      (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) fac.delta) (Q.neg (projCoord inst fac sol c))
+      hrc_c.2.2.2.1 hpm_dom hstat_hi
+    have hneg_le : Q.le (Q.neg (rc.rootHi c)) (Q.neg (projCoord inst fac sol c)) :=
+      q_le_trans _ _ _ hrc_c.2.2.2.2.2 hbd
+    have hflip := q_neg_le_neg _ _ hneg_le
+    exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ (q_neg_neg _)))
+      (q_le_trans _ _ _ hflip (q_eqv_le _ _ (q_neg_neg _)))
+
+inductive V2EnvKind where
+  | zero   : V2EnvKind
+  | full   : V2EnvKind
+  | hinge  : V2EnvKind
+  | chord1 : V2EnvKind
+  | chord2 : V2EnvKind
+
+structure V2EnvLeafCert where
+  kind : Nat → V2EnvKind
+  lam : Nat → Q
+  eta : Nat → Q
+  mu : Nat → Q
+  gamma : Q
+  g : Nat → Q
+
+def envRowIntercept (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q)
+    (cert : V2EnvLeafCert) (i : Nat) : Q :=
+  match cert.kind i with
+  | V2EnvKind.zero   => Q.zero
+  | V2EnvKind.full   => inst.cz i
+  | V2EnvKind.hinge  => cert.lam i
+  | V2EnvKind.chord1 => cert.lam i
+  | V2EnvKind.chord2 =>
+      Q.add (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginU inst fac lo hi i)))
+            (Q.mul (cert.lam i) (boxMarginU inst fac lo hi i))
+
+def envRowSlope (cert : V2EnvLeafCert) (i : Nat) : Q :=
+  match cert.kind i with
+  | V2EnvKind.zero   => Q.zero
+  | V2EnvKind.full   => Q.zero
+  | V2EnvKind.hinge  => cert.lam i
+  | V2EnvKind.chord1 => cert.lam i
+  | V2EnvKind.chord2 => cert.lam i
+
+def envRowRho (cert : V2EnvLeafCert) (i : Nat) : Q :=
+  Q.add (Q.add (envRowSlope cert i) (cert.eta i)) (cert.mu i)
+
+def envRowConst (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q)
+    (cert : V2EnvLeafCert) (i : Nat) : Q :=
+  Q.sub
+    (Q.add (Q.add (envRowIntercept inst fac lo hi cert i)
+                  (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM)))
+           (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))
+    (Q.mul (envRowRho cert i) fac.delta)
+
+def envAggQ (inst : SVMInstance) (fac : V2Factor) (cert : V2EnvLeafCert) (k : Nat) : Q :=
+  Q.sub
+    (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k)))
+    (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero)
+
+def envLeafBound (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q)
+    (cert : V2EnvLeafCert) : Q :=
+  Q.sub
+    (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i))
+    (boxLinMax (fac.r + 1) (envAggQ inst fac cert) lo hi)
+
+def V2EnvRowValid (inst : SVMInstance) (fac : V2Factor) (lo hi : Nat → Q)
+    (cert : V2EnvLeafCert) (i : Nat) : Prop :=
+  Q.le Q.zero (cert.eta i) ∧ Q.le (cert.eta i) (inst.cx i) ∧ Q.le Q.zero (cert.mu i) ∧
+  match cert.kind i with
+  | V2EnvKind.zero => True
+  | V2EnvKind.full =>
+      Q.le (inst.cz i) (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginU inst fac lo hi i)))
+  | V2EnvKind.hinge =>
+      Q.le Q.zero (cert.lam i) ∧ Q.le (cert.lam i) (inst.cx i) ∧
+      Q.le (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginL inst fac lo hi i))) (inst.cz i)
+  | V2EnvKind.chord1 =>
+      Q.le Q.zero (cert.lam i) ∧
+      Q.lt (boxMarginL inst fac lo hi i) Q.one ∧
+      Q.le (inst.cz i) (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginL inst fac lo hi i))) ∧
+      Q.le (Q.mul (cert.lam i) (Q.sub Q.one (boxMarginL inst fac lo hi i))) (inst.cz i)
+  | V2EnvKind.chord2 =>
+      Q.le Q.zero (cert.lam i) ∧
+      Q.lt (boxMarginL inst fac lo hi i) (boxMarginU inst fac lo hi i) ∧
+      Q.le (inst.cz i) (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginL inst fac lo hi i))) ∧
+      Q.le (Q.mul (cert.lam i) (Q.sub (boxMarginU inst fac lo hi i) (boxMarginL inst fac lo hi i)))
+           (Q.sub (inst.cz i) (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginU inst fac lo hi i))))
+
+def V2EnvLeafValid (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (cert : V2EnvLeafCert) : Prop :=
+  (∀ i, i < inst.n → V2EnvRowValid inst fac lo hi cert i) ∧
+  Q.le Q.zero cert.gamma ∧ Q.le cert.gamma Q.one ∧
+  (∀ j, j < inst.n → Q.le (Q.abs (sumQ fac.r (fun k => Q.mul (cert.g k) (fac.Qmat k j)))) (inst.cs j)) ∧
+  Q.le T (envLeafBound inst fac lo hi cert)
+
+theorem v2_env_row_sound (inst : SVMInstance) (fac : V2Factor)
+    (lo hi : Nat → Q) (cert : V2EnvLeafCert) (i : Nat) (m : Q)
+    (hcx : Q.le Q.zero (inst.cx i)) (hcz : Q.le Q.zero (inst.cz i))
+    (hrow : V2EnvRowValid inst fac lo hi cert i)
+    (hmL : Q.le (boxMarginL inst fac lo hi i) m)
+    (hmU : Q.le m (boxMarginU inst fac lo hi i)) :
+    Q.le Q.zero (envRowSlope cert i) ∧
+    Q.le (Q.sub (envRowIntercept inst fac lo hi cert i) (Q.mul (envRowSlope cert i) m))
+         (rampPsi (inst.cx i) (inst.cz i) m) := by
+  unfold V2EnvRowValid at hrow
+  have hkind := hrow.2.2.2
+  unfold envRowSlope envRowIntercept
+  cases hk : cert.kind i with
+  | zero =>
+    constructor
+    · exact q_le_refl Q.zero
+    · have h0 : Q.eqv (Q.sub Q.zero (Q.mul Q.zero m)) Q.zero := by
+        have a1 := q_mul_zero_left m
+        have a2 : Q.eqv (Q.neg Q.zero) Q.zero := by simp only [Q.eqv, Q.neg, Q.zero]; decide
+        exact q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl Q.zero) (q_eqv_trans _ _ _ (q_eqv_neg _ _ a1) a2)) (q_add_zero_left Q.zero)
+      have hpsi_nn : Q.le Q.zero (rampPsi (inst.cx i) (inst.cz i) m) := by
+        unfold rampPsi
+        exact q_min_nonneg _ _ hcz (q_mul_nonneg _ _ hcx (q_max_ge_left _ _))
+      exact q_le_trans _ _ _ (q_eqv_le _ _ h0) hpsi_nn
+  | full =>
+    rw [hk] at hkind
+    constructor
+    · exact q_le_refl Q.zero
+    · have hfull := env_full_sound (inst.cx i) (inst.cz i) (boxMarginU inst fac lo hi i) m hcx hkind hmU
+      have heq : Q.eqv (Q.sub (inst.cz i) (Q.mul Q.zero m)) (inst.cz i) := by
+        have a1 := q_mul_zero_left m
+        have a2 : Q.eqv (Q.neg Q.zero) Q.zero := by simp only [Q.eqv, Q.neg, Q.zero]; decide
+        exact q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl _) (q_eqv_trans _ _ _ (q_eqv_neg _ _ a1) a2)) (q_add_zero_right _)
+      exact q_le_trans _ _ _ (q_eqv_le _ _ heq) hfull
+  | hinge =>
+    rw [hk] at hkind
+    constructor
+    · exact hkind.1
+    · have hhinge := env_hinge_sound (inst.cx i) (inst.cz i) (boxMarginL inst fac lo hi i) m (cert.lam i)
+        hcx hcz hkind.1 hkind.2.1 hkind.2.2 hmL
+      have heq : Q.eqv (Q.sub (cert.lam i) (Q.mul (cert.lam i) m)) (Q.mul (cert.lam i) (Q.sub Q.one m)) := by
+        have e1 := q_mul_sub_left (cert.lam i) Q.one m
+        have e2 := q_eqv_sub _ _ _ _ (q_mul_one_right (cert.lam i)) (q_eqv_refl (Q.mul (cert.lam i) m))
+        exact q_eqv_symm _ _ (q_eqv_trans _ _ _ e1 e2)
+      exact q_le_trans _ _ _ (q_eqv_le _ _ heq) hhinge
+  | chord1 =>
+    rw [hk] at hkind
+    constructor
+    · exact hkind.1
+    · have hc1 := env_chord1_sound (inst.cx i) (inst.cz i) (boxMarginL inst fac lo hi i) m (cert.lam i)
+        hcx hkind.1 hkind.2.1 hkind.2.2.1 hkind.2.2.2 hmL
+      have heq : Q.eqv (Q.sub (cert.lam i) (Q.mul (cert.lam i) m)) (Q.mul (cert.lam i) (Q.sub Q.one m)) := by
+        have e1 := q_mul_sub_left (cert.lam i) Q.one m
+        have e2 := q_eqv_sub _ _ _ _ (q_mul_one_right (cert.lam i)) (q_eqv_refl (Q.mul (cert.lam i) m))
+        exact q_eqv_symm _ _ (q_eqv_trans _ _ _ e1 e2)
+      exact q_le_trans _ _ _ (q_eqv_le _ _ heq) hc1
+  | chord2 =>
+    rw [hk] at hkind
+    constructor
+    · exact hkind.1
+    · have hc2 := env_chord2_sound (inst.cx i) (inst.cz i) (boxMarginL inst fac lo hi i) (boxMarginU inst fac lo hi i) m (cert.lam i)
+        hcx hkind.1 hkind.2.1 hkind.2.2.1 hkind.2.2.2 hmL hmU
+      have heq :
+          Q.eqv (Q.sub (Q.add (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginU inst fac lo hi i)))
+                              (Q.mul (cert.lam i) (boxMarginU inst fac lo hi i)))
+                       (Q.mul (cert.lam i) m))
+                (Q.add (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginU inst fac lo hi i)))
+                       (Q.mul (cert.lam i) (Q.sub (boxMarginU inst fac lo hi i) m))) := by
+        have a1 := q_add_assoc
+          (Q.mul (inst.cx i) (Q.sub Q.one (boxMarginU inst fac lo hi i)))
+          (Q.mul (cert.lam i) (boxMarginU inst fac lo hi i))
+          (Q.neg (Q.mul (cert.lam i) m))
+        have a2 := q_eqv_symm _ _ (q_mul_sub_left (cert.lam i) (boxMarginU inst fac lo hi i) m)
+        exact q_eqv_trans _ _ _ a1 (q_eqv_add _ _ _ _ (q_eqv_refl _) a2)
+      exact q_le_trans _ _ _ (q_eqv_le _ _ heq) hc2
+
+theorem v2_env_leaf_sound (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (cert : V2EnvLeafCert) (sol : SVMSolution)
+    (hfac : V2FactorValid inst fac T)
+    (hcert : V2EnvLeafValid inst fac T lo hi cert)
+    (hfeas : Feasible inst sol)
+    (hobj : Q.le (svmObj inst sol) T)
+    (hin : InBox (fac.r + 1) lo hi (projCoord inst fac sol)) :
+    Q.le T (svmObj inst sol) := by
+  have hM0 : Q.le Q.zero inst.bigM :=
+    q_le_trans Q.zero Q.two inst.bigM (by unfold Q.le Q.zero Q.two; decide) hfac.1
+  have hrow_bd : ∀ i, i < inst.n →
+      Q.le (Q.sub (envRowConst inst fac lo hi cert i)
+                  (Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+           (rowCost inst sol i) := by
+    intro i hi_lt
+    have hmb := box_margin_bounds inst fac T lo hi sol i hfac hfeas hobj hin hi_lt
+    have hrv := hcert.1 i hi_lt
+    have henv := v2_env_row_sound inst fac lo hi cert i (margin inst sol i)
+      (hfac.2.2.1 i hi_lt) (hfac.2.2.2.1 i hi_lt) hrv hmb.1 hmb.2
+    have hex := excess_hinge_sound (inst.cx i) (Q.sub Q.one inst.bigM) (margin inst sol i) (cert.eta i)
+      (hfac.2.2.1 i hi_lt) hrv.1 hrv.2.1
+    have hdom_m := feasible_margin_ge_domain inst sol i hfeas hi_lt hM0
+    have hdom := domain_bound_sound (Q.sub (Q.ofInt (-1)) inst.bigM) (margin inst sol i) (cert.mu i)
+      hrv.2.2.1 hdom_m
+    have hramp := ramp_loss_decomp inst sol i hfeas hi_lt (hfac.2.2.1 i hi_lt) hfac.1
+    have h1 := q_add_le_add _ _ _ _ henv.2 hex
+    have h2 := q_add_le_add _ _ _ _ h1 hdom
+    have h3 : Q.le (Q.add (Q.add (Q.sub (envRowIntercept inst fac lo hi cert i) (Q.mul (envRowSlope cert i) (margin inst sol i)))
+                                 (Q.mul (cert.eta i) (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))))
+                          (Q.mul (cert.mu i) (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) (margin inst sol i))))
+                   (rowCost inst sol i) :=
+      q_le_trans _ _ _ h2 (q_le_trans _ _ _ (q_eqv_le _ _ (q_add_zero_right _)) hramp)
+    have hrho_nn : Q.le Q.zero (envRowRho cert i) :=
+      q_add_nonneg _ _ (q_add_nonneg _ _ henv.1 hrv.1) hrv.2.2.1
+    have hres := rank_residual_absorption inst sol fac.r fac.P fac.Qmat fac.eps fac.delta T i
+      hfeas hfac.2.1 hfac.2.2.1 hfac.2.2.2.1 hfac.2.2.2.2.1 (hfac.2.2.2.2.2.1 i hi_lt) hfac.2.2.2.2.2.2 hobj
+    have hshift :
+        Q.le (Q.neg (Q.mul (envRowRho cert i) (Q.add (projMargin inst fac.r fac.P fac.Qmat sol i) fac.delta)))
+             (Q.neg (Q.mul (envRowRho cert i) (margin inst sol i))) :=
+      q_neg_le_neg _ _ (q_mul_le_mul_left (envRowRho cert i) _ _ hrho_nn hres.2)
+    have hcomb_eq :
+        Q.eqv (Q.sub (Q.add (Q.add (envRowIntercept inst fac lo hi cert i)
+                                   (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM)))
+                            (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))
+                     (Q.mul (envRowRho cert i) (margin inst sol i)))
+              (Q.add (Q.add (Q.sub (envRowIntercept inst fac lo hi cert i) (Q.mul (envRowSlope cert i) (margin inst sol i)))
+                            (Q.mul (cert.eta i) (Q.sub (Q.sub Q.one inst.bigM) (margin inst sol i))))
+                     (Q.mul (cert.mu i) (Q.sub (Q.sub (Q.ofInt (-1)) inst.bigM) (margin inst sol i)))) := by
+      have d1 := q_mul_sub_left (cert.eta i) (Q.sub Q.one inst.bigM) (margin inst sol i)
+      have d2 := q_mul_sub_left (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM) (margin inst sol i)
+      have hrho_mul :
+          Q.eqv (Q.mul (envRowRho cert i) (margin inst sol i))
+                (Q.add (Q.add (Q.mul (envRowSlope cert i) (margin inst sol i))
+                              (Q.mul (cert.eta i) (margin inst sol i)))
+                       (Q.mul (cert.mu i) (margin inst sol i))) := by
+        unfold envRowRho
+        have m1 := q_mul_add_right (Q.add (envRowSlope cert i) (cert.eta i)) (cert.mu i) (margin inst sol i)
+        have m2 := q_mul_add_right (envRowSlope cert i) (cert.eta i) (margin inst sol i)
+        exact q_eqv_trans _ _ _ m1 (q_eqv_add _ _ _ _ m2 (q_eqv_refl _))
+      have hsub_add3 : ∀ a b c x y z : Q,
+          Q.eqv (Q.sub (Q.add (Q.add a b) c) (Q.add (Q.add x y) z))
+                (Q.add (Q.add (Q.sub a x) (Q.sub b y)) (Q.sub c z)) := by
+        intro a b c x y z
+        have hneg2 : ∀ u v : Q, Q.eqv (Q.neg (Q.add u v)) (Q.add (Q.neg u) (Q.neg v)) := by
+          intro u v; simp only [Q.eqv, Q.add, Q.neg]; rw [Int.neg_add, Int.neg_mul, Int.neg_mul]
+        have h2p : ∀ p q r s : Q, Q.eqv (Q.add (Q.add p q) (Q.add r s)) (Q.add (Q.add p r) (Q.add q s)) := by
+          intro p q r s
+          have e1 := q_add_assoc p q (Q.add r s)
+          have e2 := q_eqv_symm _ _ (q_add_assoc q r s)
+          have e3 := q_eqv_add _ _ _ _ (q_add_comm q r) (q_eqv_refl s)
+          have e4 := q_add_assoc r q s
+          have e5 := q_eqv_symm _ _ (q_add_assoc p r (Q.add q s))
+          exact q_eqv_trans _ _ _ e1 (q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl p) (q_eqv_trans _ _ _ e2 (q_eqv_trans _ _ _ e3 e4))) e5)
+        unfold Q.sub
+        have n1 := hneg2 (Q.add x y) z
+        have n2 := q_eqv_add _ _ _ _ (hneg2 x y) (q_eqv_refl (Q.neg z))
+        have s1 := q_eqv_add _ _ _ _ (q_eqv_refl (Q.add (Q.add a b) c)) (q_eqv_trans _ _ _ n1 n2)
+        have s2 := h2p (Q.add a b) c (Q.add (Q.neg x) (Q.neg y)) (Q.neg z)
+        have s3 := q_eqv_add _ _ _ _ (h2p a b (Q.neg x) (Q.neg y)) (q_eqv_refl (Q.add c (Q.neg z)))
+        exact q_eqv_trans _ _ _ s1 (q_eqv_trans _ _ _ s2 s3)
+      have eA := q_eqv_sub _ _ _ _ (q_eqv_refl (Q.add (Q.add (envRowIntercept inst fac lo hi cert i) (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM))) (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))) hrho_mul
+      have eB := hsub_add3 (envRowIntercept inst fac lo hi cert i)
+        (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM))
+        (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM))
+        (Q.mul (envRowSlope cert i) (margin inst sol i))
+        (Q.mul (cert.eta i) (margin inst sol i))
+        (Q.mul (cert.mu i) (margin inst sol i))
+      have eC := q_eqv_add _ _ _ _ (q_eqv_add _ _ _ _ (q_eqv_refl (Q.sub (envRowIntercept inst fac lo hi cert i) (Q.mul (envRowSlope cert i) (margin inst sol i)))) (q_eqv_symm _ _ d1)) (q_eqv_symm _ _ d2)
+      exact q_eqv_trans _ _ _ eA (q_eqv_trans _ _ _ eB eC)
+    have h4 :
+        Q.le (Q.sub (Q.add (Q.add (envRowIntercept inst fac lo hi cert i)
+                                  (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM)))
+                           (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))
+                    (Q.mul (envRowRho cert i) (Q.add (projMargin inst fac.r fac.P fac.Qmat sol i) fac.delta)))
+             (rowCost inst sol i) := by
+      have hs := q_add_le_add _ _ _ _ (q_le_refl (Q.add (Q.add (envRowIntercept inst fac lo hi cert i) (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM))) (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))) hshift
+      exact q_le_trans _ _ _ hs (q_le_trans _ _ _ (q_eqv_le _ _ hcomb_eq) h3)
+    have h5 :
+        Q.eqv (Q.sub (envRowConst inst fac lo hi cert i)
+                     (Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+              (Q.sub (Q.add (Q.add (envRowIntercept inst fac lo hi cert i)
+                                   (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM)))
+                            (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))
+                     (Q.mul (envRowRho cert i) (Q.add (projMargin inst fac.r fac.P fac.Qmat sol i) fac.delta))) := by
+      unfold envRowConst Q.sub
+      have dm := q_mul_add_left (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i) fac.delta
+      have hneg2 : Q.eqv (Q.neg (Q.add (Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i))
+                                       (Q.mul (envRowRho cert i) fac.delta)))
+                         (Q.add (Q.neg (Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+                                (Q.neg (Q.mul (envRowRho cert i) fac.delta))) := by
+        simp only [Q.eqv, Q.add, Q.neg]; rw [Int.neg_add, Int.neg_mul, Int.neg_mul]
+      have a1 := q_add_assoc
+        (Q.add (Q.add (envRowIntercept inst fac lo hi cert i) (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM)))
+               (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM)))
+        (Q.neg (Q.mul (envRowRho cert i) fac.delta))
+        (Q.neg (Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+      let baseTerm := Q.add (Q.add (envRowIntercept inst fac lo hi cert i) (Q.mul (cert.eta i) (Q.sub Q.one inst.bigM))) (Q.mul (cert.mu i) (Q.sub (Q.ofInt (-1)) inst.bigM))
+      have a2 := q_eqv_add _ _ _ _ (q_eqv_refl baseTerm) (q_add_comm (Q.neg (Q.mul (envRowRho cert i) fac.delta)) (Q.neg (Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i))))
+      have a3 := q_eqv_add _ _ _ _ (q_eqv_refl baseTerm) (q_eqv_symm _ _ hneg2)
+      have a4 := q_eqv_add _ _ _ _ (q_eqv_refl baseTerm) (q_eqv_neg _ _ (q_eqv_symm _ _ dm))
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 (q_eqv_trans _ _ _ a3 a4))
+    exact q_le_trans _ _ _ (q_eqv_le _ _ h5) h4
+  have hsum_rows :
+      Q.le (Q.sub (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i))
+                  (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i))))
+           (Q.add (sumQ inst.n (fun i => Q.mul (inst.cx i) (sol.xi i)))
+                  (sumQ inst.n (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i))))) := by
+    have h1 := sumQ_le inst.n _ _ hrow_bd
+    have h2 := sumQ_sub inst.n (fun i => envRowConst inst fac lo hi cert i)
+      (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i))
+    have h3 := sumQ_add inst.n (fun i => Q.mul (inst.cx i) (sol.xi i)) (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i)))
+    exact q_le_trans _ _ _ (q_eqv_le _ _ (q_eqv_symm _ _ h2)) (q_le_trans _ _ _ h1 (q_eqv_le _ _ h3))
+  have hgauge :
+      Q.le (sumQ (fac.r + 1) (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))
+           (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+    have hg0 := gauge_l1_sound inst sol fac.r fac.Qmat cert.g hfeas hcert.2.2.2.1
+    have hs_nn : Q.le Q.zero (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+      apply sumQ_nonneg; intro j hj
+      have hcs0 : Q.le Q.zero (inst.cs j) :=
+        q_le_trans Q.zero Q.one (inst.cs j) (by unfold Q.le Q.zero Q.one; decide) (hfac.2.1 j hj)
+      exact q_mul_nonneg _ _ hcs0 (hfeas.1 j hj)
+    have hg1 := q_mul_le_mul_left cert.gamma _ _ hcert.2.1 hg0
+    have hg2 : Q.le (Q.mul cert.gamma (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))))
+                    (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) := by
+      have hc := q_mul_le_mul_left (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) cert.gamma Q.one hs_nn hcert.2.2.1
+      have c1 : Q.eqv (Q.mul cert.gamma (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))))
+                      (Q.mul (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j))) cert.gamma) := by
+        simp only [Q.eqv, Q.mul]; ac_rfl
+      exact q_le_trans _ _ _ (q_eqv_le _ _ c1) (q_le_trans _ _ _ hc (q_eqv_le _ _ (q_mul_one_right _)))
+    have hg_eq :
+        Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))
+              (Q.mul cert.gamma (sumQ fac.r (fun k => Q.mul (cert.g k) (projW inst.n fac.Qmat sol.u k)))) := by
+      change Q.eqv (Q.add (sumQ fac.r (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))
+                          (Q.mul (if fac.r < fac.r then Q.mul cert.gamma (cert.g fac.r) else Q.zero) (projCoord inst fac sol fac.r)))
+                   (Q.mul cert.gamma (sumQ fac.r (fun k => Q.mul (cert.g k) (projW inst.n fac.Qmat sol.u k))))
+      have hlast : Q.eqv (Q.mul (if fac.r < fac.r then Q.mul cert.gamma (cert.g fac.r) else Q.zero) (projCoord inst fac sol fac.r)) Q.zero := by
+        simp; exact q_mul_zero_left _
+      have hpre :
+          Q.eqv (sumQ fac.r (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))
+                (sumQ fac.r (fun k => Q.mul cert.gamma (Q.mul (cert.g k) (projW inst.n fac.Qmat sol.u k)))) := by
+        apply sumQ_eqv; intro k hk
+        unfold projCoord; simp [hk]
+        exact q_mul_assoc cert.gamma (cert.g k) (projW inst.n fac.Qmat sol.u k)
+      have hmul := sumQ_mul_left fac.r cert.gamma (fun k => Q.mul (cert.g k) (projW inst.n fac.Qmat sol.u k))
+      exact q_eqv_trans _ _ _ (q_eqv_add _ _ _ _ hpre hlast) (q_eqv_trans _ _ _ (q_add_zero_right _) hmul)
+    exact q_le_trans _ _ _ (q_eqv_le _ _ hg_eq) (q_le_trans _ _ _ hg1 hg2)
+  have hrho_swap :
+      Q.eqv (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+            (sumQ (fac.r + 1) (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k)))
+                                              (projCoord inst fac sol k))) := by
+    have h1 : Q.eqv (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+                    (sumQ inst.n (fun i => sumQ (fac.r + 1) (fun k => Q.mul (Q.mul (envRowRho cert i) (projCoeff inst fac i k)) (projCoord inst fac sol k)))) := by
+      apply sumQ_eqv; intro i _
+      have a1 := q_eqv_mul_left (envRowRho cert i) _ _ (projMargin_eqv_sum inst fac sol i)
+      have a2 := q_eqv_symm _ _ (sumQ_mul_left (fac.r + 1) (envRowRho cert i) (fun k => Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k)))
+      have a3 : Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (envRowRho cert i) (Q.mul (projCoeff inst fac i k) (projCoord inst fac sol k))))
+                      (sumQ (fac.r + 1) (fun k => Q.mul (Q.mul (envRowRho cert i) (projCoeff inst fac i k)) (projCoord inst fac sol k))) := by
+        apply sumQ_eqv; intro k _
+        exact q_eqv_symm _ _ (q_mul_assoc _ _ _)
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 a3)
+    have h2 := sumQ_swap inst.n (fac.r + 1) (fun i k => Q.mul (Q.mul (envRowRho cert i) (projCoeff inst fac i k)) (projCoord inst fac sol k))
+    have h3 : Q.eqv (sumQ (fac.r + 1) (fun k => sumQ inst.n (fun i => Q.mul (Q.mul (envRowRho cert i) (projCoeff inst fac i k)) (projCoord inst fac sol k))))
+                    (sumQ (fac.r + 1) (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k))) (projCoord inst fac sol k))) := by
+      apply sumQ_eqv; intro k _
+      exact sumQ_mul_right inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k)) (projCoord inst fac sol k)
+    exact q_eqv_trans _ _ _ h1 (q_eqv_trans _ _ _ h2 h3)
+  have hq_eq :
+      Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (envAggQ inst fac cert k) (projCoord inst fac sol k)))
+            (Q.sub (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+                   (sumQ (fac.r + 1) (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))) := by
+    have hp : Q.eqv (sumQ (fac.r + 1) (fun k => Q.mul (envAggQ inst fac cert k) (projCoord inst fac sol k)))
+                    (sumQ (fac.r + 1) (fun k => Q.sub
+                      (Q.mul (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k))) (projCoord inst fac sol k))
+                      (Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))) := by
+      apply sumQ_eqv; intro k _
+      unfold envAggQ
+      have c1 : Q.eqv (Q.mul (Q.sub (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k)))
+                                    (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero))
+                             (projCoord inst fac sol k))
+                      (Q.mul (projCoord inst fac sol k)
+                             (Q.sub (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k)))
+                                    (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero))) := by
+        simp only [Q.eqv, Q.mul]; ac_rfl
+      have c2 := q_mul_sub_left (projCoord inst fac sol k) (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k))) (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero)
+      have c3 : Q.eqv (Q.mul (projCoord inst fac sol k) (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k))))
+                      (Q.mul (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k))) (projCoord inst fac sol k)) := by
+        simp only [Q.eqv, Q.mul]; ac_rfl
+      have c4 : Q.eqv (Q.mul (projCoord inst fac sol k) (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero))
+                      (Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)) := by
+        simp only [Q.eqv, Q.mul]; ac_rfl
+      exact q_eqv_trans _ _ _ c1 (q_eqv_trans _ _ _ c2 (q_eqv_sub _ _ _ _ c3 c4))
+    have hs := sumQ_sub (fac.r + 1)
+      (fun k => Q.mul (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projCoeff inst fac i k))) (projCoord inst fac sol k))
+      (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k))
+    exact q_eqv_trans _ _ _ hp (q_eqv_trans _ _ _ hs (q_eqv_sub _ _ _ _ (q_eqv_symm _ _ hrho_swap) (q_eqv_refl _)))
+  have htot := q_add_le_add _ _ _ _ hgauge hsum_rows
+  have hL_alg :
+      Q.eqv (Q.sub (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i))
+                   (sumQ (fac.r + 1) (fun k => Q.mul (envAggQ inst fac cert k) (projCoord inst fac sol k))))
+            (Q.add (sumQ (fac.r + 1) (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k)))
+                   (Q.sub (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i))
+                          (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i))))) := by
+    have e1 := q_eqv_sub _ _ _ _ (q_eqv_refl (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i))) hq_eq
+    have hneg_sub : ∀ a b : Q, Q.eqv (Q.neg (Q.sub a b)) (Q.add b (Q.neg a)) := by
+      intro a b
+      exact q_eqv_trans _ _ _ (q_neg_sub_flip a b) (q_eqv_refl _)
+    have e2 := q_eqv_add _ _ _ _ (q_eqv_refl (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i)))
+      (hneg_sub (sumQ inst.n (fun i => Q.mul (envRowRho cert i) (projMargin inst fac.r fac.P fac.Qmat sol i)))
+                (sumQ (fac.r + 1) (fun k => Q.mul (if k < fac.r then Q.mul cert.gamma (cert.g k) else Q.zero) (projCoord inst fac sol k))))
+    have e3 : ∀ c g r : Q, Q.eqv (Q.add c (Q.add g (Q.neg r))) (Q.add g (Q.sub c r)) := by
+      intro c g r
+      unfold Q.sub
+      have a1 := q_eqv_symm _ _ (q_add_assoc c g (Q.neg r))
+      have a2 := q_eqv_add _ _ _ _ (q_add_comm c g) (q_eqv_refl (Q.neg r))
+      have a3 := q_add_assoc g c (Q.neg r)
+      exact q_eqv_trans _ _ _ a1 (q_eqv_trans _ _ _ a2 a3)
+    exact q_eqv_trans _ _ _ e1 (q_eqv_trans _ _ _ e2 (e3 _ _ _))
+  have hR_assoc :
+      Q.eqv (Q.add (sumQ inst.n (fun j => Q.mul (inst.cs j) (sol.s j)))
+                   (Q.add (sumQ inst.n (fun i => Q.mul (inst.cx i) (sol.xi i)))
+                          (sumQ inst.n (fun i => Q.mul (inst.cz i) (Q.ofInt (sol.z i))))))
+            (svmObj inst sol) :=
+    q_eqv_symm _ _ (q_add_assoc _ _ _)
+  have hbox_q := (box_lin_bounds (fac.r + 1) (envAggQ inst fac cert) lo hi (projCoord inst fac sol) hin).2
+  have hbound_le :
+      Q.le (envLeafBound inst fac lo hi cert)
+           (Q.sub (sumQ inst.n (fun i => envRowConst inst fac lo hi cert i))
+                  (sumQ (fac.r + 1) (fun k => Q.mul (envAggQ inst fac cert k) (projCoord inst fac sol k)))) :=
+    q_sub_le_sub _ _ _ _ (q_le_refl _) hbox_q
+  exact q_le_trans _ _ _ hcert.2.2.2.2
+    (q_le_trans _ _ _ hbound_le
+      (q_le_trans _ _ _ (q_eqv_le _ _ hL_alg)
+        (q_le_trans _ _ _ htot (q_eqv_le _ _ hR_assoc))))
+
+structure V2IncLeafCert where
+  z1 : Nat → Bool
+  alpha : Nat → Q
+
+def V2IncLeafValid (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (cert : V2IncLeafCert) : Prop :=
+  (∀ i, i < inst.n → Q.le Q.zero (cert.alpha i)) ∧
+  (∀ i, i < inst.n → Q.le (cert.alpha i) (inst.cx i)) ∧
+  (∀ j, j < inst.n → Q.le (Q.abs (sumQ inst.n (fun i => Q.mul (cert.alpha i) (inst.A i j)))) (inst.cs j)) ∧
+  Q.eqv (sumQ inst.n (fun i => Q.mul (cert.alpha i) (inst.y i))) Q.zero ∧
+  (∀ i, i < inst.n → cert.z1 i = true → Q.lt (boxMarginU inst fac lo hi i) (Q.ofInt (-1))) ∧
+  (∀ i, i < inst.n → cert.z1 i = false →
+    Q.le (Q.mul (cert.alpha i) (Q.sub Q.one (Q.sub (boxProjL inst fac lo hi i) fac.delta))) (inst.cz i)) ∧
+  Q.le T (sumQ inst.n (incDualRowVal inst cert.z1 cert.alpha))
+
+theorem v2_inc_leaf_sound (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (cert : V2IncLeafCert) (sol : SVMSolution)
+    (hfac : V2FactorValid inst fac T)
+    (hcert : V2IncLeafValid inst fac T lo hi cert)
+    (hfeas : Feasible inst sol)
+    (hobj : Q.le (svmObj inst sol) T)
+    (hin : InBox (fac.r + 1) lo hi (projCoord inst fac sol)) :
+    Q.le T (svmObj inst sol) := by
+  have hz1_forced : ∀ i, i < inst.n → cert.z1 i = true → Q.lt (margin inst sol i) (Q.ofInt (-1)) := by
+    intro i hi_lt hz
+    have hmb := box_margin_bounds inst fac T lo hi sol i hfac hfeas hobj hin hi_lt
+    exact q_lt_of_le_of_lt _ _ _ hmb.2 (hcert.2.2.2.2.1 i hi_lt hz)
+  have hz0_safe : ∀ i, i < inst.n → cert.z1 i = false →
+      Q.le (Q.mul (cert.alpha i) (Q.sub Q.one (margin inst sol i))) (inst.cz i) := by
+    intro i hi_lt hz
+    have hmb := box_margin_bounds inst fac T lo hi sol i hfac hfeas hobj hin hi_lt
+    have hL_raw : Q.le (Q.sub (boxProjL inst fac lo hi i) fac.delta) (margin inst sol i) :=
+      q_le_trans _ _ _ (q_max_ge_right _ _) hmb.1
+    have h1m : Q.le (Q.sub Q.one (margin inst sol i)) (Q.sub Q.one (Q.sub (boxProjL inst fac lo hi i) fac.delta)) :=
+      q_sub_le_sub Q.one Q.one (margin inst sol i) _ (q_le_refl Q.one) hL_raw
+    exact q_le_trans _ _ _ (q_mul_le_mul_left (cert.alpha i) _ _ (hcert.1 i hi_lt) h1m) (hcert.2.2.2.2.2.1 i hi_lt hz)
+  have hinc := incumbent_cell_closure_sound inst sol cert.z1 cert.alpha
+    hfeas hfac.2.2.1 hcert.1 hcert.2.1 hcert.2.2.1 hcert.2.2.2.1 hz1_forced hz0_safe
+  exact q_le_trans _ _ _ hcert.2.2.2.2.2.2 hinc
+
+structure V2InfeasLeafCert where
+  row : Nat
+
+def V2InfeasLeafValid (inst : SVMInstance) (fac : V2Factor)
+    (lo hi : Nat → Q) (cert : V2InfeasLeafCert) : Prop :=
+  cert.row < inst.n ∧
+  Q.lt (boxMarginU inst fac lo hi cert.row) (Q.sub (Q.ofInt (-1)) inst.bigM)
+
+theorem v2_infeas_leaf_sound (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (cert : V2InfeasLeafCert) (sol : SVMSolution)
+    (hfac : V2FactorValid inst fac T)
+    (hcert : V2InfeasLeafValid inst fac lo hi cert)
+    (hfeas : Feasible inst sol)
+    (hobj : Q.le (svmObj inst sol) T)
+    (hin : InBox (fac.r + 1) lo hi (projCoord inst fac sol)) :
+    Q.le T (svmObj inst sol) := by
+  have hM0 : Q.le Q.zero inst.bigM :=
+    q_le_trans Q.zero Q.two inst.bigM (by unfold Q.le Q.zero Q.two; decide) hfac.1
+  have hdom := feasible_margin_ge_domain inst sol cert.row hfeas hcert.1 hM0
+  have hmb := box_margin_bounds inst fac T lo hi sol cert.row hfac hfeas hobj hin hcert.1
+  exact absurd (q_le_trans _ _ _ hdom hmb.2) (q_not_le_of_lt _ _ hcert.2)
+
+inductive V2LeafCert where
+  | env (c : V2EnvLeafCert) : V2LeafCert
+  | inc (c : V2IncLeafCert) : V2LeafCert
+  | infeas (c : V2InfeasLeafCert) : V2LeafCert
+
+def V2LeafCertValid (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) : V2LeafCert → Prop
+  | V2LeafCert.env c    => V2EnvLeafValid inst fac T lo hi c
+  | V2LeafCert.inc c    => V2IncLeafValid inst fac T lo hi c
+  | V2LeafCert.infeas c => V2InfeasLeafValid inst fac lo hi c
+
+theorem v2_leaf_cert_sound (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (lc : V2LeafCert) (sol : SVMSolution)
+    (hfac : V2FactorValid inst fac T)
+    (hlc : V2LeafCertValid inst fac T lo hi lc)
+    (hfeas : Feasible inst sol)
+    (hobj : Q.le (svmObj inst sol) T)
+    (hin : InBox (fac.r + 1) lo hi (projCoord inst fac sol)) :
+    Q.le T (svmObj inst sol) := by
+  cases lc with
+  | env c    => exact v2_env_leaf_sound inst fac T lo hi c sol hfac hlc hfeas hobj hin
+  | inc c    => exact v2_inc_leaf_sound inst fac T lo hi c sol hfac hlc hfeas hobj hin
+  | infeas c => exact v2_infeas_leaf_sound inst fac T lo hi c sol hfac hlc hfeas hobj hin
+
+inductive V2BoxCertTree where
+  | leaf (lc : V2LeafCert) : V2BoxCertTree
+  | split (coord : Nat) (thresh : Q) (left right : V2BoxCertTree) : V2BoxCertTree
+
+def v2CertToBoxTree : V2BoxCertTree → BoxTree
+  | V2BoxCertTree.leaf _ => BoxTree.leaf
+  | V2BoxCertTree.split coord thresh left right =>
+      BoxTree.split coord thresh (v2CertToBoxTree left) (v2CertToBoxTree right)
+
+def V2BoxCertTreeValid (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) : V2BoxCertTree → Prop
+  | V2BoxCertTree.leaf lc => V2LeafCertValid inst fac T lo hi lc
+  | V2BoxCertTree.split coord thresh left right =>
+      coord < fac.r + 1 ∧
+      V2BoxCertTreeValid inst fac T lo (setCoord hi coord thresh) left ∧
+      V2BoxCertTreeValid inst fac T (setCoord lo coord thresh) hi right
+
+theorem v2_box_cert_tree_to_valid (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (lo hi : Nat → Q) (ct : V2BoxCertTree)
+    (hfac : V2FactorValid inst fac T)
+    (hct : V2BoxCertTreeValid inst fac T lo hi ct) :
+    BoxTreeValid inst (fac.r + 1) (projCoord inst fac) T lo hi (v2CertToBoxTree ct) := by
+  induction ct generalizing lo hi with
+  | leaf lc =>
+    intro sol hfeas hobj hin
+    exact v2_leaf_cert_sound inst fac T lo hi lc sol hfac hct hfeas hobj hin
+  | split coord thresh left right ihl ihr =>
+    exact ⟨hct.1,
+           ihl lo (setCoord hi coord thresh) hct.2.1,
+           ihr (setCoord lo coord thresh) hi hct.2.2⟩
+
+theorem v2_box_cert_tree_global_bound (inst : SVMInstance) (fac : V2Factor) (T : Q)
+    (rc : V2RootBoxCert) (ct : V2BoxCertTree)
+    (hfac : V2FactorValid inst fac T)
+    (hrc : V2RootBoxValid inst fac rc)
+    (hct : V2BoxCertTreeValid inst fac T rc.rootLo rc.rootHi ct) :
+    ∀ sol, Feasible inst sol → Q.le T (svmObj inst sol) :=
+  box_tree_global_bound inst (fac.r + 1) (projCoord inst fac) T rc.rootLo rc.rootHi (v2CertToBoxTree ct)
+    (fun sol hfeas hobj => v2_root_box_sound inst fac T rc sol hfac hrc hfeas hobj)
+    (v2_box_cert_tree_to_valid inst fac T rc.rootLo rc.rootHi ct hfac hct)
+
+/-! #### 6.6 Concrete Verified v2 Box-Partition Optimality Witness (Rules E, I, X) & Unabsorbed-Residual Refutation -/
+
+def v2ToyFac : V2Factor :=
+  V2Factor.mk 0 (fun _ _ => Q.zero) (fun _ _ => Q.zero) Q.zero Q.zero
+
+def v2ToyRootBox : V2RootBoxCert :=
+  V2RootBoxCert.mk
+    (fun _ => Q.ofInt (-102))
+    (fun _ => Q.ofInt 102)
+    (fun _ i => if i = 0 then Q.one else Q.zero)
+    (fun _ i => if i = 1 then Q.one else Q.zero)
+
+def v2ToyLeafInfeas : V2LeafCert :=
+  V2LeafCert.infeas (V2InfeasLeafCert.mk 0)
+
+def v2ToyLeafEnvFull0 : V2LeafCert :=
+  V2LeafCert.env (V2EnvLeafCert.mk
+    (fun i => if i = 0 then V2EnvKind.full else V2EnvKind.zero)
+    (fun _ => Q.zero) (fun _ => Q.zero) (fun _ => Q.zero)
+    Q.zero (fun _ => Q.zero))
+
+def v2ToyLeafEnvHinge : V2LeafCert :=
+  V2LeafCert.env (V2EnvLeafCert.mk
+    (fun _ => V2EnvKind.hinge)
+    (fun _ => Q.one) (fun _ => Q.zero) (fun _ => Q.zero)
+    Q.zero (fun _ => Q.zero))
+
+def v2ToyLeafInc : V2LeafCert :=
+  V2LeafCert.inc (V2IncLeafCert.mk (fun _ => false) (fun _ => Q.one))
+
+def v2ToyLeafEnvFull1 : V2LeafCert :=
+  V2LeafCert.env (V2EnvLeafCert.mk
+    (fun i => if i = 1 then V2EnvKind.full else V2EnvKind.zero)
+    (fun _ => Q.zero) (fun _ => Q.zero) (fun _ => Q.zero)
+    Q.zero (fun _ => Q.zero))
+
+def v2ToyCertTree : V2BoxCertTree :=
+  V2BoxCertTree.split 0 (Q.mk (-203) 2 (by omega))
+    (V2BoxCertTree.leaf v2ToyLeafInfeas)
+    (V2BoxCertTree.split 0 (Q.ofInt (-1))
+      (V2BoxCertTree.leaf v2ToyLeafEnvFull0)
+      (V2BoxCertTree.split 0 Q.zero
+        (V2BoxCertTree.leaf v2ToyLeafEnvHinge)
+        (V2BoxCertTree.split 0 Q.one
+          (V2BoxCertTree.leaf v2ToyLeafInc)
+          (V2BoxCertTree.leaf v2ToyLeafEnvFull1))))
+
+theorem v2_toy_fac_valid : V2FactorValid toyInst v2ToyFac Q.two := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · dsimp [toyInst, Q.le, Q.two, Q.ofInt]; decide
+  · intro j _; dsimp [toyInst, Q.le, Q.one]; decide
+  · intro i _; dsimp [toyInst, Q.le, Q.zero, Q.one]; decide
+  · intro i _; dsimp [toyInst, Q.le, Q.zero, Q.two]; decide
+  · dsimp [v2ToyFac, Q.le, Q.zero]; decide
+  · intro i _ j _; dsimp [toyInst, v2ToyFac, sumQ, Q.le, Q.abs, Q.sub, Q.add, Q.neg, Q.zero]; decide
+  · dsimp [v2ToyFac, Q.le, Q.mul, Q.zero, Q.two]; decide
+
+theorem v2_toy_root_valid : V2RootBoxValid toyInst v2ToyFac v2ToyRootBox := by
+  intro c hc
+  dsimp [v2ToyFac] at hc
+  have hc0 : c = 0 := by omega
+  subst hc0
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i hi
+    match i with
+    | 0 => dsimp [v2ToyRootBox, Q.le, Q.zero, Q.one]; decide
+    | 1 => dsimp [v2ToyRootBox, Q.le, Q.zero, Q.one]; decide
+    | k + 2 => exact absurd hi (Nat.not_lt_of_le (Nat.le_add_left 2 k))
+  · intro k hk
+    dsimp [v2ToyFac] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0
+    dsimp [toyInst, v2ToyFac, v2ToyRootBox, projCoeff, sumQ, Q.eqv, Q.add, Q.mul, Q.zero, Q.one, Q.neg]
+  · dsimp [toyInst, v2ToyFac, v2ToyRootBox, sumQ, Q.le, Q.sub, Q.add, Q.neg, Q.mul, Q.zero, Q.one, Q.ofInt]; decide
+  · intro i hi
+    match i with
+    | 0 => dsimp [v2ToyRootBox, Q.le, Q.zero, Q.one]; decide
+    | 1 => dsimp [v2ToyRootBox, Q.le, Q.zero, Q.one]; decide
+    | k + 2 => exact absurd hi (Nat.not_lt_of_le (Nat.le_add_left 2 k))
+  · intro k hk
+    dsimp [v2ToyFac] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0
+    dsimp [toyInst, v2ToyFac, v2ToyRootBox, projCoeff, sumQ, Q.eqv, Q.add, Q.mul, Q.zero, Q.one, Q.neg]
+  · dsimp [toyInst, v2ToyFac, v2ToyRootBox, sumQ, Q.le, Q.sub, Q.add, Q.neg, Q.mul, Q.zero, Q.one, Q.ofInt]; decide
+
+theorem v2_toy_cert_tree_valid :
+    V2BoxCertTreeValid toyInst v2ToyFac Q.two v2ToyRootBox.rootLo v2ToyRootBox.rootHi v2ToyCertTree := by
+  refine ⟨by dsimp [v2ToyFac]; omega, ?_, ⟨by dsimp [v2ToyFac]; omega, ?_, ⟨by dsimp [v2ToyFac]; omega, ?_, ⟨by dsimp [v2ToyFac]; omega, ?_, ?_⟩⟩⟩⟩
+  · refine ⟨by dsimp [toyInst]; omega, ?_⟩
+    dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxMarginU, boxProjU, boxLinMax, boxTermMax, projCoeff, setCoord, sumQ, Q.lt, Q.max, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.ofInt]
+    decide
+  · refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro i hi
+      match i with
+      | 0 =>
+        refine ⟨by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [toyInst, Q.le, Q.zero, Q.one]; decide,
+                by dsimp [Q.le, Q.zero]; decide, ?_⟩
+        dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxMarginU, boxProjU, boxLinMax, boxTermMax, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+        decide
+      | 1 =>
+        refine ⟨by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [toyInst, Q.le, Q.zero, Q.one]; decide,
+                by dsimp [Q.le, Q.zero]; decide, trivial⟩
+      | k + 2 => exact absurd hi (Nat.not_lt_of_le (Nat.le_add_left 2 k))
+    · dsimp [Q.le, Q.zero]; decide
+    · dsimp [Q.le, Q.zero, Q.one]; decide
+    · intro j _; dsimp [toyInst, v2ToyFac, sumQ, Q.le, Q.abs, Q.zero, Q.one]; decide
+    · dsimp [toyInst, v2ToyFac, v2ToyRootBox, envLeafBound, envRowConst, envRowIntercept, envRowRho, envRowSlope, envAggQ, boxLinMax, boxTermMax, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+      decide
+  · refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro i hi
+      match i with
+      | 0 =>
+        refine ⟨by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [toyInst, Q.le, Q.zero, Q.one]; decide,
+                by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [Q.le, Q.zero, Q.one]; decide,
+                by dsimp [toyInst, Q.le, Q.one]; decide, ?_⟩
+        dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxMarginL, boxProjL, boxLinMin, boxTermMin, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.min, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+        decide
+      | 1 =>
+        refine ⟨by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [toyInst, Q.le, Q.zero, Q.one]; decide,
+                by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [Q.le, Q.zero, Q.one]; decide,
+                by dsimp [toyInst, Q.le, Q.one]; decide, ?_⟩
+        dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxMarginL, boxProjL, boxLinMin, boxTermMin, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.min, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+        decide
+      | k + 2 => exact absurd hi (Nat.not_lt_of_le (Nat.le_add_left 2 k))
+    · dsimp [Q.le, Q.zero]; decide
+    · dsimp [Q.le, Q.zero, Q.one]; decide
+    · intro j _; dsimp [toyInst, v2ToyFac, sumQ, Q.le, Q.abs, Q.zero, Q.one]; decide
+    · dsimp [toyInst, v2ToyFac, v2ToyRootBox, envLeafBound, envRowConst, envRowIntercept, envRowRho, envRowSlope, envAggQ, boxLinMax, boxTermMax, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+      decide
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro i _; dsimp [Q.le, Q.zero, Q.one]; decide
+    · intro i _; dsimp [toyInst, Q.le, Q.one]; decide
+    · intro j _; dsimp [toyInst, sumQ, Q.le, Q.abs, Q.add, Q.mul, Q.zero, Q.one]; decide
+    · dsimp [toyInst, sumQ, Q.eqv, Q.add, Q.mul, Q.neg, Q.zero, Q.one]
+    · intro i _ hz; cases hz
+    · intro i hi _
+      match i with
+      | 0 =>
+        dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxProjL, boxLinMin, boxTermMin, projCoeff, setCoord, sumQ, Q.le, Q.min, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+        decide
+      | 1 =>
+        dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxProjL, boxLinMin, boxTermMin, projCoeff, setCoord, sumQ, Q.le, Q.min, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+        decide
+      | k + 2 => exact absurd hi (Nat.not_lt_of_le (Nat.le_add_left 2 k))
+    · dsimp [toyInst, incDualRowVal, sumQ, Q.le, Q.add, Q.zero, Q.one, Q.two]; decide
+  · refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro i hi
+      match i with
+      | 0 =>
+        refine ⟨by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [toyInst, Q.le, Q.zero, Q.one]; decide,
+                by dsimp [Q.le, Q.zero]; decide, trivial⟩
+      | 1 =>
+        refine ⟨by dsimp [Q.le, Q.zero]; decide,
+                by dsimp [toyInst, Q.le, Q.zero, Q.one]; decide,
+                by dsimp [Q.le, Q.zero]; decide, ?_⟩
+        dsimp [toyInst, v2ToyFac, v2ToyRootBox, boxMarginU, boxProjU, boxLinMax, boxTermMax, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+        decide
+      | k + 2 => exact absurd hi (Nat.not_lt_of_le (Nat.le_add_left 2 k))
+    · dsimp [Q.le, Q.zero]; decide
+    · dsimp [Q.le, Q.zero, Q.one]; decide
+    · intro j _; dsimp [toyInst, v2ToyFac, sumQ, Q.le, Q.abs, Q.zero, Q.one]; decide
+    · dsimp [toyInst, v2ToyFac, v2ToyRootBox, envLeafBound, envRowConst, envRowIntercept, envRowRho, envRowSlope, envAggQ, boxLinMax, boxTermMax, projCoeff, setCoord, sumQ, Q.le, Q.max, Q.add, Q.sub, Q.neg, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]
+      decide
+
+theorem box_toy_optimal :
+    Feasible toyInst toySol ∧ (∀ sol, Feasible toyInst sol → Q.le (svmObj toyInst toySol) (svmObj toyInst sol)) := by
+  have hdual : ∀ sol, Feasible toyInst sol → Q.le Q.two (svmObj toyInst sol) :=
+    v2_box_cert_tree_global_bound toyInst v2ToyFac Q.two v2ToyRootBox v2ToyCertTree
+      v2_toy_fac_valid v2_toy_root_valid v2_toy_cert_tree_valid
+  have htight : Q.eqv (svmObj toyInst toySol) Q.two := by
+    unfold svmObj toyInst toySol sumQ; simp only [Q.eqv, Q.add, Q.mul, Q.zero, Q.one, Q.two, Q.ofInt]; decide
+  exact exact_primal_dual_optimality toyInst toySol Q.two hdual toy_feasible htight
+
+theorem unabsorbed_rank_residual_unsound :
+    ∃ (m mtilde eps delta : Q),
+      Q.le Q.zero eps ∧
+      Q.le (Q.abs (Q.sub m mtilde)) eps ∧
+      Q.lt delta eps ∧
+      ¬ Q.le (Q.sub mtilde delta) m := by
+  refine ⟨Q.zero, Q.one, Q.one, Q.zero, ?_, ?_, ?_, ?_⟩
+  · simp only [Q.le, Q.zero, Q.one]; decide
+  · simp only [Q.le, Q.abs, Q.sub, Q.add, Q.neg, Q.zero, Q.one]; decide
+  · simp only [Q.lt, Q.zero, Q.one]; decide
+  · simp only [Q.le, Q.sub, Q.add, Q.neg, Q.zero, Q.one]; decide
+
 end Gsvm2rl

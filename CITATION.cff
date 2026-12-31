@@ -1,9 +1,11 @@
 cff-version: 1.2.0
-message: "If you use these certified bounds or verifiers, please cite this release."
-title: "gsvm2rl-svm-bounds: Independently Certified Exact-Rational Dual Bounds for Open MIPLIB 2017 Ramp-Loss l1-SVM Instances"
-version: "1.0.0"
-date-released: "2026-12-30"
+message: "If you use these certified exact-rational bounds, optimality closure proof, or verifiers, please cite this release."
+title: "gsvm2rl-svm-bounds: Independently Certified Exact-Rational Optimality Closure for gsvm2rl11 and Dual Bounds for Open MIPLIB 2017 Ramp-Loss l1-SVM Instances"
+version: "2.0.0"
+date-released: "2026-12-31"
 license: "MIT"
+repository-code: "https://github.com/andershoulberg/gsvm2rl-svm-bounds"
+url: "https://github.com/andershoulberg/gsvm2rl-svm-bounds"
 authors:
   - family-names: "Houlberg"
     given-names: "Anders"

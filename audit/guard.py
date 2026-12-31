@@ -2,6 +2,7 @@
 
 import ast
 import hashlib
+import os
 import json
 import re
 import shutil
@@ -38,12 +39,17 @@ CANONICAL_PUBLIC_EXACT_REF = {
     "gsvm2rl12": (Fraction(41666666665380001, 5000000000000000), "8.3333"),
 }
 SHA_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-EXPECTED_TAMPER_DISTINCT = 252
-EXPECTED_TAMPER_EXEC = 462
+EXPECTED_TAMPER_DISTINCT = 305
+EXPECTED_TAMPER_EXEC = 601
+CANONICAL_V2_LEAF_COUNTS = {"gsvm2rl11": {"env": 114264, "inc": 14, "infeas": 706}}
+CANONICAL_V2_RESIDUAL = {
+    "gsvm2rl11": ("3158459156426389", "10000000000000000000000000000", "3", "500000000"),
+}
+CANONICAL_V2_RESIDUAL_PROD_DISP = "5.72365"
 CANONICAL_ZG_CUTS = {"gsvm2rl9": 3325, "gsvm2rl11": 4968, "gsvm2rl12": 5357}
 CANONICAL_REPLAY_TIMES = {
     "gsvm2rl9": ("32.9s", "34.9s", "23.1s"),
-    "gsvm2rl11": ("118.2s", "120.7s", "46.1s"),
+    "gsvm2rl11": ("7.1s", "35.1s", "23.3s"),
     "gsvm2rl12": ("27.3s", "29.8s", "12.2s"),
 }
 
@@ -340,6 +346,11 @@ def kernel_types(path, expected_theorems=None):
                 "Q", "SVMInstance", "SVMSolution", "Feasible", "OneFoldCut",
                 "Disj", "BranchRow", "LeafCert", "ProofTree", "TreeValid",
                 "CertTree", "CertTreeValid",
+                "margin", "rowCost", "rampPsi", "projW", "projMargin", "incDualRowVal", "InBox", "BoxTree", "BoxTreeValid",
+                "V2Factor", "V2FactorValid", "V2RootBoxCert", "V2RootBoxValid",
+                "V2EnvKind", "V2EnvLeafCert", "V2EnvRowValid", "V2EnvLeafValid",
+                "V2IncLeafCert", "V2IncLeafValid", "V2InfeasLeafCert", "V2InfeasLeafValid",
+                "V2LeafCert", "V2LeafCertValid", "V2BoxCertTree", "V2BoxCertTreeValid",
             )
         ),
         "definition coverage",
@@ -367,6 +378,9 @@ def check_generic_hygiene(root):
     path_pat = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\[A-Za-z0-9._-]+\\)")
     text_exts = {".py", ".sh", ".cpp", ".h", ".lean", ".toml", ".json", ".tsv", ".md", ".tex", ".cff", ".txt"}
     for p in sorted(root.rglob("*")):
+        rel_parts = p.relative_to(root).parts
+        if rel_parts and rel_parts[0] == ".git":
+            continue
         if not p.is_file():
             continue
         rel = p.relative_to(root).as_posix()
@@ -391,6 +405,11 @@ def check_generic_hygiene(root):
 def check_inventory(root):
     found = {}
     for p in sorted(root.rglob("*")):
+        rel_parts = p.relative_to(root).parts
+        if rel_parts and rel_parts[0] == ".git":
+            if len(rel_parts) == 1:
+                need(not p.is_symlink() and p.is_dir(), f"symlink/non-dir .git forbidden: {p}")
+            continue
         need(not p.is_symlink(), f"symlink forbidden: {p}")
         if p.is_dir():
             need(p.name not in ("__pycache__", ".lake", ".git"), f"build artifact dir forbidden: {p}")
@@ -522,7 +541,9 @@ def check_export(lean_dir, root=None):
 
 
 def pdf_text(file):
-    if sys.platform == "darwin":
+    tool_pref = os.environ.get("GSVM2RL_PDF_TOOL", "").strip().lower()
+    use_pdfkit = (sys.platform == "darwin" and tool_pref != "poppler") or tool_pref == "pdfkit"
+    if use_pdfkit:
         return subprocess.check_output(
             ["swift", str(Path(__file__).with_name("pdf.swift")), str(file.resolve())],
             timeout=60,
@@ -531,7 +552,7 @@ def pdf_text(file):
     return "\n".join(
         subprocess.check_output([tool, *args], timeout=60, encoding="utf-8")
         for tool, args in (
-            ("pdftotext", ["-enc", "UTF-8", str(file), "-"]),
+            ("pdftotext", ["-layout", "-enc", "UTF-8", str(file), "-"]),
             ("pdfinfo", [str(file)]),
             ("pdfinfo", ["-meta", str(file)]),
         )
@@ -617,6 +638,22 @@ def check_parity(root, out_dir, mode):
     expected_all_sols = [sf for inst in EXPECTED_INSTANCES for sf in EXPECTED_SOLS[inst]]
     need(set(solutions_tsv.keys()) == set(expected_all_sols), f"solutions.tsv key set mismatch: {sorted(solutions_tsv.keys())}")
 
+    # 0. CITATION.cff v2.0.0 metadata check
+    cff_txt = (root / "CITATION.cff").read_text(encoding="utf-8")
+    for req_line in (
+        "cff-version: 1.2.0",
+        'version: "2.0.0"',
+        'date-released: "2026-12-31"',
+        'license: "MIT"',
+        "authors:",
+        'family-names: "Houlberg"',
+        'given-names: "Anders"',
+        'orcid: "https://orcid.org/0009-0001-5943-3957"',
+        "repository-code:",
+        "url:",
+    ):
+        need(req_line in cff_txt, f"CITATION.cff missing required field: {req_line}")
+
     targets = ["gsvm2rl9"] if mode == "quick" else list(EXPECTED_INSTANCES)
     verifiers = ["A", "B"] if mode == "quick" else ["A", "SA", "B"]
 
@@ -631,12 +668,9 @@ def check_parity(root, out_dir, mode):
             if ref is None:
                 ref = data
             else:
-                for key in (
-                    "instance", "n", "mps_sha256", "cuts", "splits", "leaves",
-                    "global_lb_num", "global_lb_den", "min_sol_lhs_num", "min_sol_lhs_den",
-                ):
-                    need(data[key] == ref[key], f"verifier mismatch {v} vs A on {inst}.{key}")
-                need(data["solutions"] == ref["solutions"], f"solution audit mismatch {v} vs A on {inst}")
+                d_cmp = {k: val for k, val in data.items() if k != "verifier"}
+                r_cmp = {k: val for k, val in ref.items() if k != "verifier"}
+                need(d_cmp == r_cmp, f"verifier mismatch {v} vs A on {inst}")
         need(ref["instance"] == inst, f"verifier instance mismatch on {inst}")
         need(ref["n"] == EXPECTED_N[inst] == int(srow["n"]), f"n mismatch on {inst}")
         need(ref["mps_sha256"] == srow["mps_sha256"], f"mps_sha256 mismatch on {inst}")
@@ -645,6 +679,23 @@ def check_parity(root, out_dir, mode):
         need(ref["global_lb_num"] == srow["exact_lb_num"], f"exact_lb_num mismatch on {inst}")
         need(ref["global_lb_den"] == srow["exact_lb_den"], f"exact_lb_den mismatch on {inst}")
         need(Fraction(int(ref["min_sol_lhs_num"]), int(ref["min_sol_lhs_den"])) >= 1, f"cut violated on {inst}")
+        if ref.get("cert_format") == "v2_box":
+            need(ref.get("exact_optimal") is True, f"v2_box not exact_optimal on {inst}")
+            need(ref.get("gap_num") == "0" and ref.get("gap_den") == "1", f"v2_box gap != 0/1 on {inst}")
+            need(ref.get("primal_ub_num") == srow["exact_primal_ub_num"], f"v2_box primal_ub_num mismatch on {inst}")
+            need(ref.get("primal_ub_den") == srow["exact_primal_ub_den"], f"v2_box primal_ub_den mismatch on {inst}")
+            need(sum(ref["leaf_counts"].values()) == ref["leaves"], f"v2_box leaf_counts sum mismatch on {inst}")
+            need(ref["leaf_counts"] == CANONICAL_V2_LEAF_COUNTS[inst], f"v2_box leaf_counts mismatch on {inst}: {ref['leaf_counts']}")
+            exp_eps_n, exp_eps_d, exp_del_n, exp_del_d = CANONICAL_V2_RESIDUAL[inst]
+            need(
+                (ref.get("eps_num"), ref.get("eps_den"), ref.get("delta_num"), ref.get("delta_den"))
+                == (exp_eps_n, exp_eps_d, exp_del_n, exp_del_d),
+                f"v2_box residual/delta mismatch on {inst}",
+            )
+            eps_q = Fraction(int(ref["eps_num"]), int(ref["eps_den"]))
+            del_q = Fraction(int(ref["delta_num"]), int(ref["delta_den"]))
+            lb_q_ref = Fraction(int(ref["global_lb_num"]), int(ref["global_lb_den"]))
+            need(eps_q * lb_q_ref <= del_q, f"v2_box eps*OPT > delta on {inst}")
 
         # Enforce complete, exact ordered solution inventory (forbids dropping any solution!)
         got_files = [s["file"] for s in ref["solutions"]]
@@ -674,9 +725,6 @@ def check_parity(root, out_dir, mode):
         need(int(srow["n"]) == EXPECTED_N[inst], f"summary.tsv n mismatch on {inst}: {srow['n']}")
         lb_q = Fraction(int(srow["exact_lb_num"]), int(srow["exact_lb_den"]))
         ub_q = Fraction(int(srow["exact_primal_ub_num"]), int(srow["exact_primal_ub_den"]))
-        need(lb_q < ub_q, f"LB >= UB on {inst}")
-
-        # Verify summary primal UB equals exact minimum feasible repaired solution in solutions.tsv
         feas_qs = []
         raw_objs = []
         for sf in EXPECTED_SOLS[inst]:
@@ -685,7 +733,12 @@ def check_parity(root, out_dir, mode):
                 feas_qs.append(Fraction(int(trow["exact_repaired_obj_num"]), int(trow["exact_repaired_obj_den"])))
                 raw_objs.append(float(trow["raw_obj"]))
         need(bool(feas_qs), f"no feasible solution recorded for {inst}")
-        need(ub_q == min(feas_qs), f"summary.tsv primal UB != best feasible solution on {inst}")
+        if inst == "gsvm2rl11":
+            need(lb_q == ub_q, f"gsvm2rl11 LB != UB in v2 exact closure")
+            need(ub_q <= min(feas_qs), f"gsvm2rl11 primal witness UB > MIPLIB feasible solution")
+        else:
+            need(lb_q < ub_q, f"LB >= UB on {inst}")
+            need(ub_q == min(feas_qs), f"summary.tsv primal UB != best feasible solution on {inst}")
         raw_ub_disp = fmt_raw_ub_4(min(raw_objs))
 
         lb_disp = floor_dec_comma(lb_q, 4)
@@ -700,7 +753,6 @@ def check_parity(root, out_dir, mode):
         need(srow["leaves_display"] == leaves_disp, f"summary.tsv leaves_display mismatch on {inst}")
         need(srow["cuts_display"] == cuts_disp, f"summary.tsv cuts_display mismatch on {inst}")
 
-        # Verify canonical external literature reference fractions and displays
         exp_pub_q, exp_pub_disp = CANONICAL_PUBLIC_REF[inst]
         need(Fraction(srow["public_dual_ref"]) == exp_pub_q, f"summary.tsv public_dual_ref tampered on {inst}")
         need(srow["public_dual_display"] == exp_pub_disp, f"summary.tsv public_dual_display tampered on {inst}")
@@ -749,11 +801,12 @@ def check_parity(root, out_dir, mode):
             "mps_prefix": srow["mps_sha256"][:16],
         }
 
-    # 3. Exact cell-by-cell structured parity on README.md (ZERO substring matching!)
+    # 3. Exact cell-by-cell structured parity on README.md
     readme = (root / "README.md").read_text(encoding="utf-8")
-    need(has_exact_num_token(readme, f"{n_theorems}") and f"{n_theorems} theorems" in readme, "README Lean theorem count mismatch")
-    need(f"{n_decls} top-level declarations" in readme, "README Lean top-level declaration count mismatch")
-    need(f"{n_compiled} compiled constants" in readme, "README Lean compiled constant count mismatch")
+    need(f"**{n_theorems} theorems**" in readme, "README Lean theorem count mismatch")
+    need(f"**{n_decls} top-level declarations**" in readme, "README Lean top-level declaration count mismatch")
+    need(f"**{n_compiled} compiled constants**" in readme, "README Lean compiled constant count mismatch")
+    need("AI-Assistance Disclosure" in readme, "README missing AI-Assistance Disclosure")
 
     expected_readme_pub = {
         "gsvm2rl9": f"{CANONICAL_COPT_10H['gsvm2rl9']} (COPT 10h, Huang et al. 2026)",
@@ -781,7 +834,6 @@ def check_parity(root, out_dir, mode):
             need(clean_gr == f"{rc['gap_red']}% (num)<br>{rc['gap_red_ex']}% (exact)", f"README {inst} gap_red mismatch: {clean_gr}")
         need(strip_md_cell(cells[7]) == f"{rc['rem_gap']}%", f"README {inst} rem_gap mismatch: {cells[7]}")
 
-    # Enforce exact 3 data rows in README Certified Results Summary table
     rd_lines = readme.splitlines()
     res_hdr_idx = next((idx for idx, ln in enumerate(rd_lines) if ln.startswith("| Instance | MIPLIB Best Raw UB |")), -1)
     need(res_hdr_idx >= 0, "README missing Certified Results Summary table header")
@@ -792,7 +844,6 @@ def check_parity(root, out_dir, mode):
         res_data_rows.append(ln)
     need(len(res_data_rows) == 3, f"README Certified Results Summary table expected 3 rows, got {len(res_data_rows)}")
 
-    # README baseline table: exact row count (5 rows) and exact cell-by-cell equality
     base_hdr_idx = next((idx for idx, ln in enumerate(rd_lines) if ln.startswith("| Method / Source | Grade |")), -1)
     need(base_hdr_idx >= 0, "README missing Reference Baselines table header")
     readme_base_rows = []
@@ -812,7 +863,7 @@ def check_parity(root, out_dir, mode):
         ("Raw unmodified MPS", "raw_mip_disp"),
         ("Projected Near-Zero-Gradient Benders ($B_r^\\top \\lambda = 0$) Root LP", "zg_lp_disp"),
         ("Projected Near-Zero-Gradient Benders ($B_r^\\top \\lambda = 0$) Full-Pool Static MIP", "zg_mip_disp"),
-        ("This Work: Dynamic", "lb_disp"),
+        ("This Work: Certified Exact-", "lb_disp"),
     ):
         cells = find_readme_row(substr)
         need(len(cells) == 5, f"README baseline row '{substr}' malformed")
@@ -822,67 +873,71 @@ def check_parity(root, out_dir, mode):
                 f"README baseline '{substr}' {inst} mismatch: {cells[col_i]} != {recomputed[inst][key]}",
             )
 
+    # README Trust-Boundary Table check
+    trust_hdr_idx = next((idx for idx, ln in enumerate(rd_lines) if ln.startswith("| Layer | Formally / Numerically Checked |")), -1)
+    need(trust_hdr_idx >= 0, "README missing Trust-Boundary Table header")
+    trust_rows = []
+    for ln in rd_lines[trust_hdr_idx + 2 :]:
+        if not ln.strip().startswith("|"):
+            break
+        trust_rows.append(ln)
+    need(len(trust_rows) == 3, f"README Trust-Boundary Table expected 3 rows, got {len(trust_rows)}")
+    for layer_tok in ("Generic math theory", "Concrete instance certificates", "Published artifacts"):
+        need(any(layer_tok in r for r in trust_rows), f"README Trust-Boundary Table missing layer '{layer_tok}'")
+
     lb12_q = Fraction(int(summary["gsvm2rl12"]["exact_lb_num"]), int(summary["gsvm2rl12"]["exact_lb_den"]))
     zg12_inc_q = Fraction(baselines["gsvm2rl12"]["zg_mip_primal_ceiling"])
     zg_delta_12 = f"+{float(lb12_q - zg12_inc_q):.2f}"
 
-    # README prose numbers (token-bounded checks: runtimes, cut compositions, static pool duals/incumbents, tamper counts, linking violation)
     for tok in (
-        "1,286.6 s", "1,688.7 s", "1,654.2 s", "1,205.2 s", "281.4 s", "1,804.0 s",
-        "`2,034 / 2,240`", "`2,295 / 2,500`", "`2,687 / 3,314`",
+        summary["gsvm2rl11"]["exact_lb_num"],
+        summary["gsvm2rl11"]["exact_lb_den"],
+        CANONICAL_V2_RESIDUAL["gsvm2rl11"][0],
+        CANONICAL_V2_RESIDUAL_PROD_DISP,
+        "twelve signed exact-",
+        "0.95 s", "11.8 s", "1,286.6 s", "1,654.2 s",
+        "`2,034 / 2,240` near-zero-gradient", "`206`", "`627` near-zero-gradient", "`2,687 / 3,314`",
+        "`114,264`", "`14`", "`706`",
         f"`{recomputed['gsvm2rl9']['zg_mip_disp']}`", f"`{recomputed['gsvm2rl9']['zg_ceil_disp']}`",
         f"`{recomputed['gsvm2rl11']['zg_mip_disp']}`", f"`{recomputed['gsvm2rl11']['zg_ceil_disp']}`",
         f"`{recomputed['gsvm2rl12']['zg_ceil_disp']}`",
-        "`14.5652`", f"`{zg_delta_12}`",
+        f"`{zg_delta_12}`",
         f"`{solutions_tsv['gsvm2rl11_sol2.sol.gz']['max_row_viol']}`",
         f"**{EXPECTED_TAMPER_DISTINCT} distinct adversarial tamper cases** (**{EXPECTED_TAMPER_EXEC} total verifier-and-guard executions**",
     ):
         need(has_exact_bounded_phrase(readme, tok), f"README prose missing exact verified phrase: {tok}")
 
-    # 4. Exact cell-by-cell structured parity on paper/main.tex (ZERO substring matching!)
+    # 4. Exact cell-by-cell structured parity on paper/main.tex
     tex = (root / "paper" / "main.tex").read_text(encoding="utf-8")
 
     # 4a. Abstract exact verification
     m_abs = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", tex, re.S)
     need(m_abs is not None, "paper/main.tex missing abstract")
     abs_txt = " ".join(m_abs.group(1).split())
-    abs_expected_pat = (
-        r"Our certified exact-\$\\Q\$ dual bounds reach "
-        + re.escape(recomputed["gsvm2rl9"]["lb_disp"])
-        + r" on \\texttt\{gsvm2rl9\} \("
-        + re.escape(recomputed["gsvm2rl9"]["gap_red"])
-        + r"\\% gap reduction against COPT~10h~\\cite\{huang2026llm4mip\}\), "
-        + re.escape(recomputed["gsvm2rl11"]["lb_disp"])
-        + r" on \\texttt\{gsvm2rl11\} \("
-        + re.escape(recomputed["gsvm2rl11"]["gap_red"])
-        + r"\\% gap reduction against COPT~10h~\\cite\{huang2026llm4mip\}\), and "
-        + re.escape(recomputed["gsvm2rl12"]["lb_disp"])
-        + r" on \\texttt\{gsvm2rl12\} \("
-        + re.escape(recomputed["gsvm2rl12"]["gap_red"])
-        + r"\\% gap reduction against the LLM4MIP numerical bound "
-        + re.escape(recomputed["gsvm2rl12"]["llm_num_disp"])
-        + r" and "
-        + re.escape(recomputed["gsvm2rl12"]["gap_red_ex"])
-        + r"\\% against LLM4MIP's own exact rational replay "
-        + re.escape(recomputed["gsvm2rl12"]["llm_ex_disp"])
-    )
-    need(bool(re.search(abs_expected_pat, abs_txt)), "paper/main.tex abstract headline bounds/gaps mismatch")
-    need(
-        f"({n_theorems} theorems, {n_compiled} compiled constants," in abs_txt,
-        "paper/main.tex abstract Lean theorem/compiled-constant count mismatch",
-    )
+    for abs_tok in (
+        recomputed["gsvm2rl11"]["lb_disp"],
+        recomputed["gsvm2rl11"]["ub_disp"],
+        f"{recomputed['gsvm2rl11']['gap_red']}\\% gap reduction",
+        f"{recomputed['gsvm2rl11']['rem_gap']}\\% remaining gap",
+        recomputed["gsvm2rl11"]["leaves_disp"],
+        f"{recomputed['gsvm2rl9']['lb_disp']} ({recomputed['gsvm2rl9']['gap_red']}\\% gap reduction",
+        f"{recomputed['gsvm2rl12']['lb_disp']} ({recomputed['gsvm2rl12']['gap_red']}\\% against LLM4MIP numerical {recomputed['gsvm2rl12']['llm_num_disp']}; {recomputed['gsvm2rl12']['gap_red_ex']}\\% against LLM4MIP exact replay {recomputed['gsvm2rl12']['llm_ex_disp']}",
+        f"({n_theorems} theorems, {n_decls} top-level declarations, {n_compiled} compiled constants,",
+    ):
+        need(abs_tok in abs_txt, f"paper/main.tex abstract missing exact verified token: {abs_tok}")
 
     # 4b. tab:main exact row count (header + 14 data rows) & cell-by-cell verification
     main_rows = parse_latex_table_rows(tex, "tab:main")
     need(len(main_rows) == 15, f"tab:main expected header + 14 rows, got {len(main_rows)}")
+
     def find_tex_row(rows, substr):
         hits = [r for r in rows if substr in r[0]]
         need(len(hits) == 1, f"LaTeX table missing unique row matching '{substr}'")
         return hits[0]
 
     for substr, key in (
-        ("MIPLIB~2017 Best Primal UB (raw)", "raw_ub_disp"),
-        ("Exact-$\\Q$ Repaired Primal UB", "ub_disp"),
+        ("MIPLIB 2017 Best Primal UB (raw)", "raw_ub_disp"),
+        ("Certified Exact-$\\Q$ Primal UB", "ub_disp"),
         ("Raw LP Relaxation", "raw_lp_disp"),
         ("Raw HiGHS 300s cap", "raw_mip_disp"),
         ("Projected Near-Zero-Grad Root LP", "zg_lp_disp"),
@@ -916,7 +971,7 @@ def check_parity(root, out_dir, mode):
     need(strip_tex_cell(grex_row[1]) == "---" and strip_tex_cell(grex_row[2]) == "---", "tab:main exact gap_red rl9/rl11 mismatch")
     need(strip_tex_cell(grex_row[3]) == f"{recomputed['gsvm2rl12']['gap_red_ex']}%", "tab:main exact gap_red mismatch on gsvm2rl12")
 
-    # 4c. tab:solutions exact cell-by-cell verification (ALL 5 solutions, ALL data columns!)
+    # 4c. tab:solutions exact cell-by-cell verification
     sol_rows_tex = parse_latex_table_rows(tex, "tab:solutions")
     need(len(sol_rows_tex) == 6, f"tab:solutions expected header + 5 rows, got {len(sol_rows_tex)}")
     need(strip_tex_cell(sol_rows_tex[0][2]) == "Repaired Obj.", f"tab:solutions col 2 header mismatch: {sol_rows_tex[0][2]}")
@@ -946,60 +1001,68 @@ def check_parity(root, out_dir, mode):
         need(strip_tex_cell(row[3]) == exp_tSA, f"tab:pins Verifier SA time mismatch on {inst}: {row[3]} != {exp_tSA}")
         need(strip_tex_cell(row[4]) == exp_tB, f"tab:pins Verifier B time mismatch on {inst}: {row[4]} != {exp_tB}")
 
-    # 4e. Token-bounded prose checks across ALL sections of paper/main.tex
+    # 4e. tab:trust exact 3-layer verification
+    trust_rows_tex = parse_latex_table_rows(tex, "tab:trust")
+    need(len(trust_rows_tex) == 4, f"tab:trust expected header + 3 rows, got {len(trust_rows_tex)}")
+    for layer_tok in ("Generic math theory", "Concrete instance certificates", "Published artifacts"):
+        need(any(layer_tok in r[0] for r in trust_rows_tex[1:]), f"tab:trust missing layer '{layer_tok}'")
+
+    # 4f. Token-bounded prose checks across paper/main.tex
     for phrase in (
-        f"({n_theorems} theorems across {n_decls} top-level declarations and {n_compiled} compiled module constants",
+        summary["gsvm2rl11"]["exact_lb_num"],
+        summary["gsvm2rl11"]["exact_lb_den"],
+        CANONICAL_V2_RESIDUAL["gsvm2rl11"][0],
+        CANONICAL_V2_RESIDUAL_PROD_DISP,
+        "twelve signed exact-$\\Q$ root dual vectors",
         f"{n_theorems} theorems ({n_decls} top-level declarations; {n_compiled} compiled module constants)",
-        f"exact-$\\Q$ floor ${recomputed['gsvm2rl9']['lb_disp']}$",
+        f"exact-$\\Q$ floor is ${recomputed['gsvm2rl9']['lb_disp']}$",
         f"exact-$\\Q$ floor ${recomputed['gsvm2rl11']['lb_disp']}$",
-        f"exact-$\\Q$ 6-decimal floor ${recomputed['gsvm2rl12']['lb_floor6']}$",
-        "1,286.6\\,s", "1,688.7\\,s", "1,654.2\\,s", "1,205.2\\,s", "281.4\\,s", "1,804.0\\,s",
+        f"exact-$\\Q$ 6-decimal floor is ${recomputed['gsvm2rl12']['lb_floor6']}$",
+        "0.95\\,\\text{s}", "11.8\\,\\text{s}", "1,286.6\\,s", "1,654.2\\,s",
         "217.6\\,s", "360.1\\,s", "360.4\\,s",
-        "$2,687 / 3,314$", "$627$", "$2,295 / 2,500$", "$2,034 / 2,240$", "$205$", "$206$",
+        "$2,034 / 2,240$ are near-zero-gradient cuts and $206$",
+        "$627$ are near-zero-gradient cuts and $2,687 / 3,314$",
+        "114,264 convex-envelope", "14 raw-MPS incumbent-closure", "706 domain-infeasibility",
         f"raw MPS LP optima are {recomputed['gsvm2rl9']['raw_lp_disp']} on \\texttt{{gsvm2rl9}}, {recomputed['gsvm2rl11']['raw_lp_disp']} on \\texttt{{gsvm2rl11}}, and {recomputed['gsvm2rl12']['raw_lp_disp']} on \\texttt{{gsvm2rl12}}",
-        f"full-pool static MIP dual bound {recomputed['gsvm2rl12']['zg_mip_disp']}",
-        f"verified full-pool feasible static incumbent {recomputed['gsvm2rl12']['zg_ceil_disp']}",
-        f"our certified exact-$\\Q$ bound {recomputed['gsvm2rl12']['lb_disp']} surpasses that full-pool static incumbent by ${zg_delta_12}$",
-        f"our certified bound {recomputed['gsvm2rl11']['lb_disp']} exceeds both the full-pool static MIP dual bound {recomputed['gsvm2rl11']['zg_mip_disp']} and full-pool incumbent {recomputed['gsvm2rl11']['zg_ceil_disp']}",
-        f"our certified bound {recomputed['gsvm2rl9']['lb_disp']} improves on the full-pool static MIP dual bound {recomputed['gsvm2rl9']['zg_mip_disp']} while remaining below that time-limited full-pool incumbent {recomputed['gsvm2rl9']['zg_ceil_disp']}",
-        "3.638 \\times 10^{-12}",
+        f"full-pool static MIP dual bound {recomputed['gsvm2rl12']['zg_mip_disp']} with incumbent {recomputed['gsvm2rl12']['zg_ceil_disp']}",
         f"executes {EXPECTED_TAMPER_DISTINCT} distinct adversarial tamper cases ({EXPECTED_TAMPER_EXEC} total verifier-and-guard executions per mode)",
     ):
         need(has_exact_bounded_phrase(tex, phrase), f"paper/main.tex prose missing exact verified phrase: {phrase}")
 
-    # 5. Full-mode structured PDF text verification (exact row-token & abstract matching!)
+    # 5. Full-mode structured PDF text verification (works identically under PDFKit AND Poppler pdftotext -layout!)
     if mode == "full":
         pdf_txt = pdf_text(root / "paper" / "main.pdf")
+        check_pdf_text_parity(pdf_txt, summary, solutions_tsv, recomputed, expected_all_sols, n_theorems, n_decls, n_compiled)
+
+
+def check_pdf_text_parity(pdf_txt, summary, solutions_tsv, recomputed, expected_all_sols, n_theorems, n_decls, n_compiled):
         pdf_lines = [" ".join(ln.split()) for ln in pdf_txt.splitlines() if ln.strip()]
+        pdf_flat = " ".join(pdf_lines)
+
+        # 5.0 Exact OPT* fraction, residual, leaf counts, and author/ORCID in extracted PDF text
+        need(has_exact_num_token(pdf_flat, summary["gsvm2rl11"]["exact_lb_num"]), "paper/main.pdf missing exact OPT* numerator")
+        need(has_exact_num_token(pdf_flat, summary["gsvm2rl11"]["exact_lb_den"]), "paper/main.pdf missing exact OPT* denominator")
+        need(has_exact_num_token(pdf_flat, CANONICAL_V2_RESIDUAL["gsvm2rl11"][0]), "paper/main.pdf missing exact residual numerator")
+        need(has_exact_num_token(pdf_flat, CANONICAL_V2_RESIDUAL_PROD_DISP), "paper/main.pdf missing residual product 5.72365")
+        for tok in ("114,264 convex-envelope", "14 raw-MPS incumbent-closure", "706 domain-", "Anders Houlberg", "0009-0001-5943-3957"):
+            need(tok in pdf_flat, f"paper/main.pdf missing verified token: {tok}")
 
         # 5a. Abstract exact verification in PDF
-        pdf_flat = " ".join(pdf_lines)
         i_abs = pdf_flat.find("Abstract ")
         i_sec1 = pdf_flat.find("1 Introduction and Scope")
         need(0 <= i_abs < i_sec1, "paper/main.pdf missing Abstract..Section 1 span")
         pdf_abs = pdf_flat[i_abs:i_sec1]
-        pdf_abs_pat = (
-            r"dual bounds reach "
-            + re.escape(recomputed["gsvm2rl9"]["lb_disp"])
-            + r" on gsvm2rl9 \("
-            + re.escape(recomputed["gsvm2rl9"]["gap_red"])
-            + r"%.*?"
-            + re.escape(recomputed["gsvm2rl11"]["lb_disp"])
-            + r" on gsvm2rl11 \("
-            + re.escape(recomputed["gsvm2rl11"]["gap_red"])
-            + r"%.*?"
-            + re.escape(recomputed["gsvm2rl12"]["lb_disp"])
-            + r" on gsvm2rl12 \("
-            + re.escape(recomputed["gsvm2rl12"]["gap_red"])
-            + r"%.*?"
-            + re.escape(recomputed["gsvm2rl12"]["llm_num_disp"])
-            + r" and "
-            + re.escape(recomputed["gsvm2rl12"]["gap_red_ex"])
-            + r"%.*?"
-            + re.escape(recomputed["gsvm2rl12"]["llm_ex_disp"])
-        )
-        need(bool(re.search(pdf_abs_pat, pdf_abs)), "paper/main.pdf abstract headline bounds/gaps mismatch")
-        need(f"({n_theorems} theorems, {n_compiled} compiled constants," in pdf_abs, "paper/main.pdf abstract Lean counts mismatch")
+        for tok in (
+            recomputed["gsvm2rl11"]["lb_disp"],
+            recomputed["gsvm2rl11"]["ub_disp"],
+            f"{recomputed['gsvm2rl11']['gap_red']}% gap reduction",
+            f"{recomputed['gsvm2rl11']['rem_gap']}% remaining gap",
+            recomputed["gsvm2rl11"]["leaves_disp"],
+            f"{recomputed['gsvm2rl9']['lb_disp']} ({recomputed['gsvm2rl9']['gap_red']}% gap reduction",
+            f"{recomputed['gsvm2rl12']['lb_disp']} ({recomputed['gsvm2rl12']['gap_red']}% against LLM4MIP numerical {recomputed['gsvm2rl12']['llm_num_disp']}; {recomputed['gsvm2rl12']['gap_red_ex']}% against LLM4MIP exact replay {recomputed['gsvm2rl12']['llm_ex_disp']}",
+            f"({n_theorems} theorems, {n_decls} top-level declarations, {n_compiled} compiled constants,",
+        ):
+            need(tok in pdf_abs, f"paper/main.pdf abstract missing exact verified token: {tok}")
 
         # 5b. Table 1 exact row-token verification in PDF
         def check_pdf_main_row(label_prefix, exp_vals):
@@ -1009,24 +1072,8 @@ def check_parity(root, out_dir, mode):
             got = toks[-len(exp_vals):]
             need(got == list(exp_vals), f"paper/main.pdf Table 1 '{label_prefix}' mismatch: {got} != {list(exp_vals)}")
 
-        # Rows 1-2: PDFKit may group the first two row labels onto line i and put row 2 numbers on line i+1
-        ub_raw_vals = [recomputed[i]["raw_ub_disp"] for i in EXPECTED_INSTANCES]
-        ub_ex_vals = [recomputed[i]["ub_disp"] for i in EXPECTED_INSTANCES]
-        r1_idxs = [idx for idx, ln in enumerate(pdf_lines) if ln.startswith("MIPLIB 2017 Best Primal UB (raw)")]
-        need(len(r1_idxs) == 1, "paper/main.pdf missing unique Table 1 raw UB row")
-        r1_idx = r1_idxs[0]
-        need(pdf_lines[r1_idx].split()[-3:] == ub_raw_vals, f"paper/main.pdf Table 1 raw UB mismatch: {pdf_lines[r1_idx]}")
-        r2_hits = [ln for ln in pdf_lines if ln.startswith("Exact-Q Repaired Primal UB (ceiled)")]
-        if len(r2_hits) == 1:
-            need(r2_hits[0].split()[-3:] == ub_ex_vals, f"paper/main.pdf Table 1 exact UB mismatch: {r2_hits[0]}")
-        else:
-            need(
-                "Exact-Q Repaired Primal UB (ceiled)" in pdf_lines[r1_idx]
-                and r1_idx + 1 < len(pdf_lines)
-                and pdf_lines[r1_idx + 1].split() == ub_ex_vals,
-                "paper/main.pdf Table 1 exact UB row mismatch",
-            )
-
+        check_pdf_main_row("MIPLIB 2017 Best Primal UB (raw)", [recomputed[i]["raw_ub_disp"] for i in EXPECTED_INSTANCES])
+        check_pdf_main_row("Certified Exact-Q Primal UB (ceiled)", [recomputed[i]["ub_disp"] for i in EXPECTED_INSTANCES])
         for prefix, key in (
             ("Raw LP Relaxation (HiGHS, 4t, Float LP)", "raw_lp_disp"),
             ("Raw HiGHS 300s cap, 4t (Float MIP)", "raw_mip_disp"),
@@ -1068,6 +1115,9 @@ def check_parity(root, out_dir, mode):
             hits = [ln for ln in pdf_lines if ln == exp_row]
             need(len(hits) == 1, f"paper/main.pdf missing exact Table 3 row '{exp_row}'")
 
+        # 5e. Table 4 Trust-Boundary presence in PDF
+        for layer_tok in ("Generic math theory", "Concrete instance", "Published artifacts"):
+            need(layer_tok in pdf_flat, f"paper/main.pdf missing Table 4 trust-boundary layer '{layer_tok}'")
 
 EXPECTED_FILES = [
     "CITATION.cff",

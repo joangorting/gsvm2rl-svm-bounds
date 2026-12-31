@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import json
 import os
+import pickle
 import shutil
 import subprocess
 import sys
@@ -122,6 +123,149 @@ def build_synthetic_fixture(tmp):
     )
     pins_p.write_text(pins_text, encoding="utf-8")
     return mps_text, sol_text, cert_text, mps_p, sol_p, cert_p, pins_p
+
+
+
+def build_synthetic_v2_box_fixture(tmp):
+    """Build a valid 6-row gsvm2rl98 MPS + exact solution + valid 91-leaf GSVM2RL_BOX_CERT_V2
+    with non-zero rank residual (eps=1/1000 absorbed by delta=1/100), OPT=25/4 (gap=0/1),
+    non-empty Z1={2,3}, non-zero incumbent dual alpha, gauge, and I/C/E leaves covering all regimes."""
+    n = 6
+    P = [4, 4, -6, -6, 0, 0]
+    y = [1, -1, 1, -1, 1, -1]
+    cx = [3, 3, 1, 1, 1, 1]
+    cz = [6, 6, 2, 2, 2, 2]
+    mps_lines = ["NAME          gsvm2rl98", "ROWS", " N  obj"]
+    for i in range(n):
+        mps_lines.append(f" G  R{i}")
+    for i in range(n):
+        mps_lines.append(f" G  R{n + i}")
+    for i in range(n):
+        mps_lines.append(f" L  R{2 * n + i}")
+    mps_lines.append("COLUMNS")
+    for j in range(n):
+        mps_lines.append(f"    s_{j + 1}  obj  1  R{n + j}  1")
+        mps_lines.append(f"    s_{j + 1}  R{2 * n + j}  -1")
+    for j in range(n):
+        if j == 0:
+            for i in range(n):
+                if P[i] != 0:
+                    mps_lines.append(f"    u_1  R{i}  {P[i]}")
+        elif j == 1:
+            mps_lines.append("    u_2  R0  0.001")
+        mps_lines.append(f"    u_{j + 1}  R{n + j}  1  R{2 * n + j}  1")
+    for i in range(n):
+        mps_lines.append(f"    b  R{i}  {y[i]}")
+    for i in range(n):
+        mps_lines.append(f"    xi_{i + 1}  obj  {cx[i]}  R{i}  1")
+    mps_lines.append("    MARK0000  'MARKER'  'INTORG'")
+    for i in range(n):
+        mps_lines.append(f"    z_{i + 1}  obj  {cz[i]}  R{i}  100")
+    mps_lines.append("    MARK0001  'MARKER'  'INTEND'")
+    mps_lines.append("RHS")
+    for i in range(n):
+        mps_lines.append(f"    rhs  R{i}  1")
+    mps_lines.append("BOUNDS")
+    for i in range(n):
+        mps_lines.append(f" UP bnd  xi_{i + 1}  2")
+    for i in range(n):
+        mps_lines.append(f" UP bnd  z_{i + 1}  1")
+    for j in range(n):
+        mps_lines.append(f" FR bnd  u_{j + 1}")
+    mps_lines.append(" FR bnd  b")
+    mps_lines.append("ENDATA")
+    mps_text = "\n".join(mps_lines) + "\n"
+
+    sol_text = "=obj= 6.25\ns_1 0.25\nu_1 0.25\nxi_5 1\nxi_6 1\nz_3 1\nz_4 1\n"
+
+    mps_p = tmp / "gsvm2rl98.mps.gz"
+    sol_p = tmp / "gsvm2rl98_sol1.sol.gz"
+    cert_p = tmp / "gsvm2rl98.cert.gz"
+    pins_p = tmp / "pins_v2.tsv"
+    write_gz(mps_p, mps_text)
+    write_gz(sol_p, sol_text)
+    mps_sha = sha256_bytes(mps_p.read_bytes())
+
+    tree_nodes = [
+        "S 0 625 100", "S 0 0 100", "S 1 -90 100", "E 1 0 0 | 0 | 0", "S 1 90 100",
+        "S 0 -1300 100", "E 1 0 2 4 1 5 1 | 0 | 0", "S 0 -650 100", "E 1 0 2 4 1 5 1 | 0 | 0",
+        "S 0 -325 100", "E 1 0 2 4 1 5 1 | 0 | 0", "S 0 -163 100", "E 1 0 2 4 1 5 1 | 0 | 0",
+        "S 1 0 100", "E 4 0 5 0 1 1 3 2 2 4 4 5 4 | 0 | 0", "E 4 0 5 0 3 1 1 3 2 4 4 5 4 | 0 | 0",
+        "E 1 0 0 | 0 | 0", "S 0 20 100", "S 1 -90 100", "E 1 1 0 | 0 | 0", "S 1 90 100",
+        "S 1 0 100", "E 8 8 6 0 24 1 20 2 3 3 7 4 8 5 8 | 0 | 0",
+        "E 8 8 6 0 20 1 24 2 7 3 3 4 8 5 8 | 0 | 0", "E 1 1 0 | 0 | 0", "S 0 60 100",
+        "S 1 -90 100", "S 1 -5145 100", "E 1 1 0 | 0 | 0", "S 1 -2618 100", "E 1 1 0 | 0 | 0",
+        "S 1 -1354 100", "E 1 1 0 | 0 | 0", "S 1 -722 100", "E 1 1 0 | 0 | 0", "S 1 -406 100",
+        "E 1 1 0 | 0 | 0", "S 1 -248 100", "E 1 1 0 | 0 | 0", "S 1 -169 100",
+        "E 2 2 2 0 4 3 1 | 0 | 0", "S 1 -130 100", "E 2 2 2 0 2 3 1 | 0 | 0", "S 0 40 100",
+        "E 2 2 3 0 6 3 1 5 2 | 0 | 0", "E 1 1 0 | 0 | 0", "S 1 90 100", "S 1 0 100",
+        "S 1 -45 100", "S 1 -68 100", "S 0 40 100", "E 8 8 4 0 24 3 3 4 8 5 8 | 0 | 0", "C 0",
+        "S 0 40 100", "E 1000 1000 4 0 756 3 337 4 1000 5 1000 | 0 | 0", "C 0", "S 1 -23 100",
+        "S 0 40 100", "S 1 -34 100", "S 0 30 100", "E 1 1 3 0 3 4 1 5 1 | 0 | 0", "C 0",
+        "S 0 30 100", "E 8 8 4 0 24 3 1 4 8 5 8 | 0 | 0", "C 0", "C 0", "S 0 40 100",
+        "S 1 -12 100", "S 0 30 100", "S 1 -18 100", "E 20 20 4 0 6 3 1 4 20 5 20 | 0 | 0",
+        "C 0", "C 0", "C 0", "C 0", "S 1 45 100", "S 1 22 100", "S 0 40 100", "S 1 11 100",
+        "C 0", "S 0 30 100", "S 1 16 100", "C 0", "E 100 100 4 1 31 2 4 4 100 5 100 | 0 | 0",
+        "C 0", "C 0", "S 0 40 100", "S 1 33 100", "S 0 30 100", "E 8 8 4 1 24 2 1 4 8 5 8 | 0 | 0",
+        "C 0", "S 0 30 100", "E 1 1 3 1 3 4 1 5 1 | 0 | 0", "C 0", "C 0", "S 1 67 100",
+        "S 0 40 100", "E 1000 1000 4 1 750 2 333 4 1000 5 1000 | 0 | 0", "C 0", "S 0 40 100",
+        "E 8 8 4 1 24 2 3 4 8 5 8 | 0 | 0", "C 0", "S 1 5145 100", "S 1 2617 100", "S 1 1353 100",
+        "S 1 721 100", "S 1 405 100", "S 1 247 100", "S 1 168 100", "S 1 129 100", "S 0 40 100",
+        "E 2 2 3 1 6 2 1 4 2 | 0 | 0", "E 1 1 0 | 0 | 0", "E 2 2 2 1 2 2 1 | 0 | 0",
+        "E 2 2 2 1 4 2 1 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0",
+        "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0", "S 1 -90 100", "S 1 -5145 100",
+        "E 1 1 0 | 0 | 0", "S 1 -2618 100", "E 1 1 0 | 0 | 0", "S 1 -1354 100",
+        "E 10 10 1 0 2 | 0 | 0", "S 1 -722 100", "E 100 100 2 0 34 3 6 | 0 | 0", "S 1 -406 100",
+        "S 0 342 100", "S 1 -564 100", "E 100 100 2 0 43 3 12 | 0 | 0", "S 0 201 100",
+        "E 100 100 2 0 58 3 22 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0", "S 0 342 100",
+        "S 1 -248 100", "S 0 201 100", "S 1 -327 100", "S 0 130 100", "E 4 4 2 0 2 3 1 | 0 | 0",
+        "E 1 1 0 | 0 | 0", "E 100 100 2 0 36 3 7 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0",
+        "E 1 1 0 | 0 | 0", "S 1 90 100", "C 0", "S 1 5145 100", "S 1 2617 100", "S 1 1353 100",
+        "S 1 721 100", "S 1 405 100", "S 0 342 100", "S 1 247 100", "E 1 1 0 | 0 | 0",
+        "S 0 201 100", "S 1 326 100", "E 100 100 2 1 35 2 7 | 0 | 0", "S 0 130 100",
+        "E 4 4 2 1 2 2 1 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0", "E 1 1 0 | 0 | 0",
+        "S 0 342 100", "S 1 563 100", "S 0 201 100", "E 100 100 2 1 58 2 22 | 0 | 0",
+        "E 1 1 0 | 0 | 0", "E 100 100 2 1 43 2 12 | 0 | 0", "E 1 1 0 | 0 | 0",
+        "E 100 100 2 1 34 2 6 | 0 | 0", "E 10 10 1 1 2 | 0 | 0", "E 1 1 0 | 0 | 0",
+        "E 1 1 0 | 0 | 0", "S 1 6500 100", "E 1 1 0 | 0 | 0", "I 3",
+    ]
+
+    cert_lines = [
+        "GSVM2RL_BOX_CERT_V2",
+        "INSTANCE 98 6 1",
+        f"MPS_SHA256 {mps_sha}",
+        "GLOBAL_LB 25 4",
+        "PRIMAL_UB 25 4",
+        "PRIMAL_U 1 0 1 4",
+        "PRIMAL_B 0 1",
+        "PRIMAL_Z1 2 2 3",
+        "FACTOR_SCALE 1000 100 1 100",
+        "P_ROW 0 4000",
+        "P_ROW 1 4000",
+        "P_ROW 2 -6000",
+        "P_ROW 3 -6000",
+        "P_ROW 4 0",
+        "P_ROW 5 0",
+        "Q_ROW 0 1000 0 0 0 0 0",
+        "ROOT_BOX -2600 -10200 | 1700 10200",
+        "ROOT_DUAL 0 1 2 0 1 8 1 1 8",
+        "ROOT_DUAL 0 -1 2 2 1 12 3 1 12",
+        "ROOT_DUAL 1 1 1 4 1 1",
+        "ROOT_DUAL 1 -1 1 5 1 1",
+        "GAUGE 1 1",
+        "INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 1 5 1 1",
+        f"TREE_NODES {len(tree_nodes)} LEAVES 91",
+        *tree_nodes,
+        "END",
+    ]
+    cert_text = "\n".join(cert_lines) + "\n"
+    write_gz(cert_p, cert_text)
+    pins_text = (
+        f"gsvm2rl98.mps.gz\t{mps_sha}\tlocal\n"
+        f"gsvm2rl98_sol1.sol.gz\t{sha256_bytes(sol_p.read_bytes())}\tlocal\n"
+    )
+    pins_p.write_text(pins_text, encoding="utf-8")
+    return mps_text, sol_text, cert_text, tree_nodes, mps_p, sol_p, cert_p, pins_p
 
 
 def run_verifier(vname, exe_A, exe_SA, verify_py, mps_p, cert_p, pins_p, sol_p):
@@ -282,14 +426,19 @@ def main():
         )
         expect_reject_all("cert_double_cr_lf", cert_t=cert_text.replace("GSVM2RL_CERT_V1\n", "GSVM2RL_CERT_V1\r\r\n", 1))
 
-        # Positive 4,500-digit integer parity probe (must be ACCEPTED identically by A, SA, and B!)
-        big_num = "1" + "0" * 4500
-        big_den = "2" + "0" * 4500
-        big_cert_p = tmp / "t_mps" / "gsvm2rl99_big.cert.gz"
+        # Positive 256-digit integer parity probe (MAX_NUM_TOKEN_LEN=256 MUST be ACCEPTED identically by A, SA, B!)
+        big_num = "1" + "0" * 255
+        big_den = "2" + "0" * 255
+        big_cert_p = tmp / "t_mps" / "gsvm2rl99_big256.cert.gz"
         write_gz(big_cert_p, cert_text.replace("C 0 2 0 1 2 1 1 2", f"C 0 2 0 {big_num} {big_den} 1 1 2", 1))
         for v in verifiers:
             r_big = run_verifier(v, exe_A, exe_SA, verify_py, mps_p, big_cert_p, pins_p, sol_p)
-            require(r_big.returncode == 0, f"Positive 4500-digit integer parity probe failed on {v}: {r_big.stderr}")
+            require(r_big.returncode == 0, f"Positive 256-digit integer parity probe failed on {v}: {r_big.stderr}")
+        # Negative 257-digit integer token overflow (> MAX_NUM_TOKEN_LEN=256)
+        expect_reject_all(
+            "v1_num_token_len_257",
+            cert_t=cert_text.replace("C 0 2 0 1 2 1 1 2", f"C 0 2 0 {'1' + '0' * 256} {'2' + '0' * 256} 1 1 2", 1),
+        )
 
         # === GROUP 2: 1-Fold Cut Soundness (16 distinct x 3 = 48 executions) ===
         expect_reject_all("cut_sum_gt_1", cert_t=cert_text.replace("C 0 2 0 1 2 1 1 2", "C 0 2 0 2 3 1 1 2"))
@@ -348,6 +497,118 @@ def main():
         expect_reject_all("leaf_dropped_cut", cert_t=cert_text.replace("L 3 4 1 2 0 2 1 1 2 1 | 0", "L 3 4 1 1 0 2 1 | 0"))
         expect_reject_all("leaf_dropped_br", cert_t=cert_text.replace("L 8 3 1 2 0 1 1 1 1 1 | 1 0 1 1", "L 8 3 1 2 0 1 1 1 1 1 | 0"))
         expect_reject_all("leaf_neg_nac", cert_t=cert_text.replace("L 3 4 1 2 0 2 1 1 2 1 | 0", "L 3 4 1 -1 | 0"))
+
+
+        # === GROUP 4B: GSVM2RL_BOX_CERT_V2 Box-Partition, Residual, Envelope, Incumbent & CLI Hardening ===
+        sys.path.insert(0, str(verify_py.parent))
+        import verify_py as vpy_mod
+        ve_rt = pickle.loads(pickle.dumps(vpy_mod.VerifyError("pickle_check")))
+        require(isinstance(ve_rt, vpy_mod.VerifyError) and str(ve_rt) == "pickle_check",
+                "verify_py.VerifyError failed pickle round-trip")
+
+        v2_mps_t, v2_sol_t, v2_cert_t, v2_nodes, v2_mps_p, v2_sol_p, v2_cert_p, v2_pins_p = build_synthetic_v2_box_fixture(tmp)
+        v2_ref = None
+        for v in verifiers:
+            rv = run_verifier(v, exe_A, exe_SA, verify_py, v2_mps_p, v2_cert_p, v2_pins_p, v2_sol_p)
+            require(rv.returncode == 0, f"Synthetic v2 baseline failed on {v}: {rv.stderr}")
+            vj = json.loads(rv.stdout.strip().splitlines()[-1])
+            require(vj.get("exact_optimal") is True and vj.get("gap_num") == "0" and vj.get("gap_den") == "1",
+                    f"Synthetic v2 baseline not exact_optimal on {v}: {vj}")
+            v_cmp = {k: val for k, val in vj.items() if k != "verifier"}
+            if v2_ref is None:
+                v2_ref = v_cmp
+            else:
+                require(v_cmp == v2_ref, f"Synthetic v2 baseline JSON mismatch on {v}")
+
+        def expect_v2_reject_all(label, cert_t=None, mps_t=None, extra_args=None):
+            nonlocal distinct, executions
+            t_dir = tmp / "t_v2"
+            t_dir.mkdir(exist_ok=True)
+            t_mps = t_dir / "gsvm2rl98.mps.gz"
+            t_sol = t_dir / "gsvm2rl98_sol1.sol.gz"
+            t_cert = t_dir / "gsvm2rl98.cert.gz"
+            t_pins = t_dir / "pins_v2.tsv"
+            write_gz(t_mps, v2_mps_t if mps_t is None else mps_t)
+            write_gz(t_sol, v2_sol_t)
+            write_gz(t_cert, v2_cert_t if cert_t is None else cert_t)
+            h_mps = sha256_bytes(t_mps.read_bytes())
+            h_sol = sha256_bytes(t_sol.read_bytes())
+            t_pins.write_text(f"gsvm2rl98.mps.gz\t{h_mps}\tlocal\ngsvm2rl98_sol1.sol.gz\t{h_sol}\tlocal\n", encoding="utf-8")
+            py_flags = ["-O", "-IB"] if not __debug__ else ["-IB"]
+            distinct += 1
+            for v in verifiers:
+                executions += 1
+                if extra_args is not None:
+                    base_cmd = [str(exe_A)] if v == "A" else ([str(exe_SA)] if v == "SA" else [sys.executable, *py_flags, str(verify_py)])
+                    cmd = [*base_cmd, str(t_mps), str(t_cert), *extra_args(t_pins, t_sol)]
+                    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                else:
+                    r = run_verifier(v, exe_A, exe_SA, verify_py, t_mps, t_cert, t_pins, t_sol)
+                require(r.returncode != 0, f"v2 tamper '{label}' was UNEXPECTEDLY ACCEPTED by {v}!")
+
+        def mut_v2_node(idx_n, new_line):
+            lines_c = v2_cert_t.splitlines()
+            hdr_len = lines_c.index(f"TREE_NODES {len(v2_nodes)} LEAVES 91") + 1
+            lines_c[hdr_len + idx_n] = new_line
+            return "\n".join(lines_c) + "\n"
+
+        # Primal witness & header integrity
+        expect_v2_reject_all("v2_mps_sha_mismatch", cert_t="\n".join(v2_cert_t.splitlines()[:2] + ["MPS_SHA256 " + "0" * 64] + v2_cert_t.splitlines()[3:]) + "\n")
+        expect_v2_reject_all("v2_global_lb_gt_primal_ub", cert_t=v2_cert_t.replace("GLOBAL_LB 25 4", "GLOBAL_LB 26 4", 1))
+        expect_v2_reject_all("v2_primal_ub_wrong", cert_t=v2_cert_t.replace("PRIMAL_UB 25 4", "PRIMAL_UB 26 4", 1))
+        expect_v2_reject_all("v2_primal_infeasible_xi", cert_t=v2_cert_t.replace("PRIMAL_Z1 2 2 3", "PRIMAL_Z1 1 2", 1))
+        expect_v2_reject_all("v2_primal_dup_u", cert_t=v2_cert_t.replace("PRIMAL_U 1 0 1 4", "PRIMAL_U 2 0 1 4 0 1 4", 1))
+
+        # Rank-residual absorption & factorization tampering
+        expect_v2_reject_all("v2_rank_residual_omitted_delta0", cert_t=v2_cert_t.replace("FACTOR_SCALE 1000 100 1 100", "FACTOR_SCALE 1000 100 0 1", 1))
+        expect_v2_reject_all("v2_rank_residual_under_delta", cert_t=v2_cert_t.replace("FACTOR_SCALE 1000 100 1 100", "FACTOR_SCALE 1000 100 1 200", 1))
+        expect_v2_reject_all("v2_delta_not_multiple_1_over_D", cert_t=v2_cert_t.replace("FACTOR_SCALE 1000 100 1 100", "FACTOR_SCALE 1000 100 1 300", 1))
+        expect_v2_reject_all("v2_p_row_mutated", cert_t=v2_cert_t.replace("P_ROW 0 4000", "P_ROW 0 4050", 1))
+        expect_v2_reject_all("v2_q_row_mutated", cert_t=v2_cert_t.replace("Q_ROW 0 1000 0 0 0 0 0", "Q_ROW 0 1050 0 0 0 0 0", 1))
+
+        # Root box & root dual certifications
+        expect_v2_reject_all("v2_root_box_inverted", cert_t=v2_cert_t.replace("ROOT_BOX -2600 -10200 | 1700 10200", "ROOT_BOX 1700 -10200 | -2600 10200", 1))
+        expect_v2_reject_all("v2_root_dual_neg_nu", cert_t=v2_cert_t.replace("ROOT_DUAL 1 1 1 4 1 1", "ROOT_DUAL 1 1 1 4 -1 1", 1))
+        expect_v2_reject_all("v2_root_dual_stationarity_fail", cert_t=v2_cert_t.replace("ROOT_DUAL 0 1 2 0 1 8 1 1 8", "ROOT_DUAL 0 1 2 0 1 4 1 1 8", 1))
+        expect_v2_reject_all("v2_root_box_lo_too_tight", cert_t=v2_cert_t.replace("ROOT_BOX -2600 -10200 | 1700 10200", "ROOT_BOX -2500 -10200 | 1700 10200", 1))
+        expect_v2_reject_all("v2_root_box_hi_too_tight", cert_t=v2_cert_t.replace("ROOT_BOX -2600 -10200 | 1700 10200", "ROOT_BOX -2600 -10200 | 1600 10200", 1))
+        expect_v2_reject_all("v2_root_dual_duplicate", cert_t=v2_cert_t.replace("ROOT_DUAL 1 -1 1 5 1 1", "ROOT_DUAL 1 1 1 4 1 1", 1))
+
+        # Gauge dual checks
+        expect_v2_reject_all("v2_gauge_dual_violated", cert_t=v2_cert_t.replace("GAUGE 1 1", "GAUGE 1 2", 1))
+        expect_v2_reject_all("v2_gauge_zero_den", cert_t=v2_cert_t.replace("GAUGE 1 1", "GAUGE 0 1", 1))
+
+        # Incumbent-cell raw-MPS dual checks
+        expect_v2_reject_all("v2_inc_dual_ay_nonzero", cert_t=v2_cert_t.replace("INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 1 5 1 1", "INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 2 5 1 1", 1))
+        expect_v2_reject_all("v2_inc_dual_aA_violated", cert_t=v2_cert_t.replace("INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 1 5 1 1", "INCUMBENT_DUAL 2 2 3 | 4 0 1 4 1 1 4 4 1 1 5 1 1", 1))
+        expect_v2_reject_all("v2_inc_dual_alpha_gt_cx", cert_t=v2_cert_t.replace("INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 1 5 1 1", "INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 2 1 5 2 1", 1))
+        expect_v2_reject_all("v2_inc_dual_val_lt_lb", cert_t=v2_cert_t.replace("INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 1 5 1 1", "INCUMBENT_DUAL 2 2 3 | 4 0 1 8 1 1 8 4 1 2 5 1 2", 1))
+        expect_v2_reject_all("v2_c_leaf_z1_not_forced", cert_t=mut_v2_node(179, "C 0"))
+        expect_v2_reject_all("v2_c_leaf_bad_id", cert_t=mut_v2_node(52, "C 1"))
+
+        # I leaf & box-partition topology (gaps, overlaps, truncated/extra nodes)
+        expect_v2_reject_all("v2_i_leaf_feasible_row", cert_t=mut_v2_node(180, "I 0"))
+        expect_v2_reject_all("v2_split_outside_box_lo", cert_t=mut_v2_node(0, "S 0 -2600 100"))
+        expect_v2_reject_all("v2_split_outside_box_hi", cert_t=mut_v2_node(0, "S 0 1700 100"))
+        expect_v2_reject_all("v2_split_bad_den", cert_t=mut_v2_node(0, "S 0 625 3"))
+        expect_v2_reject_all("v2_tree_truncated_node", cert_t=v2_cert_t.replace("I 3\nEND", "END", 1))
+        expect_v2_reject_all("v2_tree_extra_node", cert_t=v2_cert_t.replace("I 3\nEND", "I 3\nI 3\nEND", 1))
+
+        # Convex-envelope slope caps, inactive row citation, rounding shortfall, token overflow
+        expect_v2_reject_all("v2_env_hinge_cap_exceeded", cert_t=mut_v2_node(6, "E 1 0 2 4 2 5 1 | 0 | 0"))
+        expect_v2_reject_all("v2_env_chord1_cap_exceeded", cert_t=mut_v2_node(40, "E 2 2 2 0 4 3 5 | 0 | 0"))
+        expect_v2_reject_all("v2_env_chord2_cap_exceeded", cert_t=mut_v2_node(14, "E 4 0 5 0 11 1 3 2 2 4 4 5 4 | 0 | 0"))
+        expect_v2_reject_all("v2_env_excess_cap_exceeded", cert_t=mut_v2_node(6, "E 1 0 2 4 1 5 1 | 1 4 2 | 0"))
+        expect_v2_reject_all("v2_env_full_row_multiplier", cert_t=mut_v2_node(6, "E 1 0 3 0 1 4 1 5 1 | 0 | 0"))
+        expect_v2_reject_all("v2_env_inactive_row_cited", cert_t=mut_v2_node(6, "E 1 0 3 2 1 4 1 5 1 | 0 | 0"))
+        expect_v2_reject_all("v2_env_gamma_gt_qden", cert_t=mut_v2_node(179, "E 1 2 0 | 0 | 0"))
+        expect_v2_reject_all("v2_env_zero_qden", cert_t=mut_v2_node(179, "E 0 0 0 | 0 | 0"))
+        expect_v2_reject_all("v2_env_rounding_shortfall", cert_t=mut_v2_node(179, "E 10000 9999 0 | 0 | 0"))
+        expect_v2_reject_all("v2_num_token_len_257", cert_t=v2_cert_t.replace("PRIMAL_B 0 1", f"PRIMAL_B 0 {'1' + '0' * 256}", 1))
+
+        # CLI hardening (reject combined --pins + --allow-unpinned and unknown flags)
+        expect_v2_reject_all("cli_pins_and_allow_unpinned", extra_args=lambda tp, ts: ["--pins", str(tp), "--allow-unpinned", str(ts)])
+        expect_v2_reject_all("cli_unknown_flag", extra_args=lambda tp, ts: ["--pins", str(tp), "--bogus-flag", str(ts)])
 
         # === GROUP 5: Real gsvm2rl9 Certificate & Pin Tampers (6 distinct x 3 = 18 executions) ===
         real_mps = data_dir / "gsvm2rl9.mps.gz"
@@ -640,8 +901,15 @@ def main():
                 setup_fn(inv_d)
                 expect_guard_fail(f"inv_{label}", lambda: guard.check_inventory(inv_d))
 
+            git_ok_d = tmp / "inv_top_git_ok"
+            shutil.copytree(fake_rel, git_ok_d)
+            (git_ok_d / ".git").mkdir()
+            (git_ok_d / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            guard.check_inventory(git_ok_d)
+
             test_inv("symlink", lambda d: os.symlink(d / "README.md", d / "link.md"))
             test_inv("pycache", lambda d: (d / "__pycache__").mkdir())
+            test_inv("nested_git", lambda d: (d / "audit" / ".git").mkdir())
             test_inv("pyc_file", lambda d: (d / "x.pyc").write_bytes(b"pyc"))
             test_inv("extra_file", lambda d: (d / "extra.txt").write_text("hi\n"))
             test_inv("missing_file", lambda d: (d / "clean.py").unlink())
@@ -674,7 +942,7 @@ def main():
             (p_root / "lean").mkdir(parents=True)
             for rel_f in (
                 "data/summary.tsv", "data/solutions.tsv", "data/baselines.tsv",
-                "lean/type_pins.json", "README.md", "paper/main.tex",
+                "lean/type_pins.json", "CITATION.cff", "README.md", "paper/main.tex",
             ):
                 shutil.copyfile(root / rel_f, p_root / rel_f)
             guard.check_parity(p_root, p_out, "quick")
@@ -766,7 +1034,7 @@ def main():
             test_parity_mut("prefix_digit_95378", mut_prefix_table("9"))
             test_parity_mut("prefix_digit_15378", mut_prefix_table("1"))
             test_parity_mut("abstract_bound_6378", lambda r, _o: (r / "paper/main.tex").write_text(
-                (r / "paper/main.tex").read_text().replace("reach 5,378.2329 on", "reach 6,378.2329 on", 1)
+                (r / "paper/main.tex").read_text().replace("of 5,378.2329 (", "of 6,378.2329 (", 1)
             ))
             test_parity_mut("copt_cell_4889", lambda r, _o: (r / "paper/main.tex").write_text(
                 (r / "paper/main.tex").read_text().replace("2,889.26", "4,889.26")
@@ -789,20 +1057,21 @@ def main():
             test_parity_mut("tex_runtime_prose_edit", lambda r, _o: (r / "paper/main.tex").write_text(
                 (r / "paper/main.tex").read_text().replace("1,286.6\\,s", "12.3\\,s")
             ))
+            n_comp = int(tp["compiled_constant_count"])
             test_parity_mut("tex_compiled_count_edit", lambda r, _o: (r / "paper/main.tex").write_text(
-                (r / "paper/main.tex").read_text().replace("506 compiled", "136 compiled")
+                (r / "paper/main.tex").read_text().replace(f"{n_comp} compiled", "136 compiled")
             ))
 
             # Additional parity falsifications: Section 3 prose bounds, cut composition, tamper counts, extra Table 1 row,
             # token-bounded runtimes, Table 3 replay timings, and full-pool baseline row/violation invariants
             test_parity_mut("sec3_rl9_floor_6378", lambda r, _o: (r / "paper/main.tex").write_text(
-                (r / "paper/main.tex").read_text().replace("exact-$\\Q$ floor $5,378.2329$", "exact-$\\Q$ floor $6,378.2329$", 1)
+                (r / "paper/main.tex").read_text().replace("exact-$\\Q$ floor is $5,378.2329$", "exact-$\\Q$ floor is $6,378.2329$", 1)
             ))
             test_parity_mut("sec3_rl11_floor_18129", lambda r, _o: (r / "paper/main.tex").write_text(
-                (r / "paper/main.tex").read_text().replace("exact-$\\Q$ floor $17,129.2899$", "exact-$\\Q$ floor $18,129.2899$", 1)
+                (r / "paper/main.tex").read_text().replace("exact-$\\Q$ floor $18,121.6380$", "exact-$\\Q$ floor $19,121.6380$", 1)
             ))
             test_parity_mut("sec3_rl12_floor6_16493767", lambda r, _o: (r / "paper/main.tex").write_text(
-                (r / "paper/main.tex").read_text().replace("6-decimal floor $15.493767$", "6-decimal floor $16.493767$", 1)
+                (r / "paper/main.tex").read_text().replace("6-decimal floor is $15.493767$", "6-decimal floor is $16.493767$", 1)
             ))
             test_parity_mut("tex_cut_comp_2680", lambda r, _o: (r / "paper/main.tex").write_text(
                 (r / "paper/main.tex").read_text().replace("$2,687 / 3,314$", "$2,680 / 3,314$", 1)
@@ -815,7 +1084,7 @@ def main():
             ))
             test_parity_mut("tex_tab1_extra_row", lambda r, _o: (r / "paper/main.tex").write_text(
                 (r / "paper/main.tex").read_text().replace(
-                    "Remaining Gap (of Exact Primal UB) & 27.69\\% & 5.48\\% & 29.26\\% \\\\",
+                    "Remaining Gap (of Exact Primal UB) & 27.69\\% & \\textbf{0.00\\%} & 29.26\\% \\\\",
                     "Remaining Gap (of Exact Primal UB) & 27.69\\% & 5.48\\% & 29.26\\% \\\\\nContradictory Extra Row & 0 & 0 & 0 \\\\",
                     1,
                 )
@@ -843,6 +1112,79 @@ def main():
                     (o / vf).write_text(json.dumps(d))
 
             test_parity_mut("drop_sol_all_verifiers", mut_drop_sol_both)
+            test_parity_mut("cff_version_tamper", lambda r, _o: (r / "CITATION.cff").write_text(
+                (r / "CITATION.cff").read_text().replace('version: "2.0.0"', 'version: "1.0.0"', 1)
+            ))
+            test_parity_mut("tex_trust_table_drop", lambda r, _o: (r / "paper/main.tex").write_text(
+                (r / "paper/main.tex").read_text().replace("Generic math theory", "Omitted layer", 1)
+            ))
+            test_parity_mut("readme_trust_table_drop", lambda r, _o: (r / "README.md").write_text(
+                (r / "README.md").read_text().replace("Generic math theory", "Omitted layer", 1)
+            ))
+            test_parity_mut("cff_author_tamper", lambda r, _o: (r / "CITATION.cff").write_text(
+                (r / "CITATION.cff").read_text().replace('given-names: "Anders"', 'given-names: "Mallory"', 1)
+            ))
+            test_parity_mut("tex_residual_prod_tamper", lambda r, _o: (r / "paper/main.tex").write_text(
+                (r / "paper/main.tex").read_text().replace("5.72365", "5.72380", 1)
+            ))
+            test_parity_mut("readme_root_dual_count_tamper", lambda r, _o: (r / "README.md").write_text(
+                (r / "README.md").read_text().replace("twelve signed exact-", "six signed exact-", 1)
+            ))
+
+            # Full-mode v2_box receipt & PDF OPT* fraction parity falsifications
+            r_a11 = out_dir / "replay_A_gsvm2rl11.json"
+            r_a12 = out_dir / "replay_A_gsvm2rl12.json"
+            if r_a11.is_file() and r_a12.is_file():
+                pf_out = tmp / "pf_out"
+                pf_out.mkdir()
+                for inst_n, src_p in (("gsvm2rl9", r_a9), ("gsvm2rl11", r_a11), ("gsvm2rl12", r_a12)):
+                    raw_j = src_p.read_text(encoding="utf-8")
+                    for vn in ("A", "SA", "B"):
+                        (pf_out / f"replay_{vn}_{inst_n}.json").write_text(raw_j, encoding="utf-8")
+                pf_root = tmp / "pf_root"
+                shutil.copytree(p_root, pf_root)
+                shutil.copyfile(root / "paper/main.pdf", pf_root / "paper/main.pdf")
+                guard.check_parity(pf_root, pf_out, "full")
+
+                def test_full_parity_mut(label, mut_fn):
+                    mf_root = tmp / f"pfr_{label}"
+                    mf_out = tmp / f"pfo_{label}"
+                    shutil.copytree(pf_root, mf_root)
+                    shutil.copytree(pf_out, mf_out)
+                    mut_fn(mf_root, mf_out)
+                    expect_guard_fail(f"parity_{label}", lambda: guard.check_parity(mf_root, mf_out, "full"))
+
+                def mut_v2_leaf_counts(_r, o):
+                    for vn in ("A", "SA", "B"):
+                        fp = o / f"replay_{vn}_gsvm2rl11.json"
+                        d = json.loads(fp.read_text(encoding="utf-8"))
+                        d["leaf_counts"] = {"env": 114263, "inc": 15, "infeas": 706}
+                        fp.write_text(json.dumps(d), encoding="utf-8")
+
+                def mut_v2_eps_zero(_r, o):
+                    for vn in ("A", "SA", "B"):
+                        fp = o / f"replay_{vn}_gsvm2rl11.json"
+                        d = json.loads(fp.read_text(encoding="utf-8"))
+                        d["eps_num"] = "0"
+                        fp.write_text(json.dumps(d), encoding="utf-8")
+
+                test_full_parity_mut("v2_leaf_counts_all_tamper", mut_v2_leaf_counts)
+                test_full_parity_mut("v2_residual_zero_all_tamper", mut_v2_eps_zero)
+
+                # Mutate 50-digit OPT* numerator in extracted PDF text
+                pdf_txt_orig = guard.pdf_text(pf_root / "paper/main.pdf")
+                sum_tsv = guard.load_tsv(pf_root / "data/summary.tsv", "instance")
+                sol_tsv = guard.load_tsv(pf_root / "data/solutions.tsv", "file")
+                opt_num = sum_tsv["gsvm2rl11"]["exact_lb_num"]
+                opt_num_mut = opt_num[:-1] + ("2" if opt_num[-1] != "2" else "3")
+                pdf_txt_mut = pdf_txt_orig.replace(opt_num, opt_num_mut)
+                require(pdf_txt_mut != pdf_txt_orig, "OPT* numerator not found in extracted PDF text")
+                expect_guard_fail(
+                    "parity_pdf_opt_num_tamper",
+                    lambda: guard.check_pdf_text_parity(
+                        pdf_txt_mut, sum_tsv, sol_tsv, {}, [], len(tp["theorems"]), len(tp["declarations"]), int(tp["compiled_constant_count"])
+                    ),
+                )
 
     mode_str = "-O" if not __debug__ else "std"
     require(distinct == guard.EXPECTED_TAMPER_DISTINCT and executions == guard.EXPECTED_TAMPER_EXEC,

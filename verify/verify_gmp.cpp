@@ -34,8 +34,21 @@ void need(bool cond, const std::string& msg) {
     if (!cond) fail(msg);
 }
 
+constexpr size_t MAX_NUM_TOKEN_LEN = 256;
+constexpr int MAX_TREE_DEPTH = 10000;
+
+void check_num_token_len(const std::string& tok) {
+    need(!tok.empty() && tok.size() <= MAX_NUM_TOKEN_LEN,
+         "Numeric token length out of bounds (" + std::to_string(tok.size()) + " > 256)");
+}
+
+std::string fmt_str_bounded(const std::string& s, size_t limit = 48) {
+    if (s.size() <= limit) return s;
+    return s.substr(0, 20) + "...(" + std::to_string(s.size()) + "d)..." + s.substr(s.size() - 12);
+}
+
 bool is_strict_dec_int(const std::string& s, bool allow_neg) {
-    if (s.empty()) return false;
+    if (s.empty() || s.size() > MAX_NUM_TOKEN_LEN) return false;
     size_t i = 0;
     if (s[0] == '-') {
         if (!allow_neg || s.size() == 1) return false;
@@ -198,8 +211,8 @@ struct Rat {
 };
 
 Rat parse_exact_rat(const std::string& raw) {
+    check_num_token_len(raw);
     std::string s = raw;
-    need(!s.empty(), "Empty rational string");
     size_t slash = s.find('/');
     if (slash != std::string::npos) {
         std::string sn = s.substr(0, slash);
@@ -353,6 +366,33 @@ std::vector<std::string> read_gz_lines(const std::string& path) {
         lines.push_back(std::move(cur));
     }
     return lines;
+}
+
+
+struct BigInt {
+    mpz_t z;
+    BigInt() { mpz_init(z); }
+    explicit BigInt(long v) { mpz_init_set_si(z, v); }
+    BigInt(const BigInt& o) { mpz_init_set(z, o.z); }
+    BigInt(BigInt&& o) noexcept { mpz_init(z); mpz_swap(z, o.z); }
+    BigInt& operator=(const BigInt& o) { if (this != &o) mpz_set(z, o.z); return *this; }
+    BigInt& operator=(BigInt&& o) noexcept { if (this != &o) mpz_swap(z, o.z); return *this; }
+    ~BigInt() { mpz_clear(z); }
+    std::string str() const {
+        char* s = mpz_get_str(nullptr, 10, z);
+        std::string r(s); std::free(s); return r;
+    }
+};
+
+BigInt parse_bigint(const std::string& s, bool allow_neg = true) {
+    need(is_strict_dec_int(s, allow_neg), "Bad strict base-10 integer: " + fmt_str_bounded(s, 64));
+    BigInt r;
+    need(mpz_set_str(r.z, s.c_str(), 10) == 0, "Bad strict base-10 integer: " + fmt_str_bounded(s, 64));
+    return r;
+}
+
+std::string fmt_rat_bounded(const Rat& r) {
+    return fmt_str_bounded(r.num_str()) + "/" + fmt_str_bounded(r.den_str());
 }
 
 struct MpsModel {
@@ -726,72 +766,46 @@ struct BranchRow {
 
 } // namespace
 
-int main(int argc, char** argv) {
-    if (argc < 4) {
-        std::cerr << "Usage: verify_gmp <mps.gz> <cert.gz> <pins.tsv> [sol1.sol.gz ...]\n";
-        return 1;
-    }
-    std::string mps_path = argv[1];
-    std::string cert_path = argv[2];
-    std::string pins_path = argv[3];
-    std::vector<std::string> sol_paths;
-    for (int i = 4; i < argc; ++i) sol_paths.emplace_back(argv[i]);
 
-    std::map<std::string, std::string> pins;
-    {
-        std::ifstream pfs(pins_path, std::ios::binary);
-        need(bool(pfs), "Cannot open pins file: " + pins_path);
-        std::string line;
-        while (std::getline(pfs, line, '\n')) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            for (unsigned char b : line) {
-                need(b == 0x09 || (b >= 0x20 && b <= 0x7e),
-                     "Forbidden control or non-ASCII byte in pins file: " + pins_path);
-            }
-            auto t = split_ws(line);
-            if (t.empty() || t[0][0] == '#') continue;
-            need(t.size() == 2 || t.size() == 3, "Bad pin line: " + line);
-            need(t[1].size() == 64, "Bad SHA-256 length in pin line: " + line);
-            for (char ch : t[1]) {
-                need((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'), "Bad SHA-256 hex in pin line: " + line);
-            }
-            need(pins.count(t[0]) == 0, "Duplicate pin entry: " + t[0]);
-            pins[t[0]] = t[1];
-        }
+void print_solutions_json(const std::vector<SolAudit>& sols) {
+    std::cout << ",\"solutions\":[";
+    for (size_t i = 0; i < sols.size(); ++i) {
+        if (i) std::cout << ",";
+        std::cout << "{\"file\":\"" << sols[i].filename << "\",\"raw_obj\":";
+        std::printf("%.9f", sols[i].raw_obj);
+        std::cout << ",\"max_row_viol\":";
+        std::printf("%.3e", sols[i].max_row_viol);
+        std::cout << ",\"max_bnd_viol\":";
+        std::printf("%.3e", sols[i].max_bnd_viol);
+        std::cout << ",\"max_int_viol\":";
+        std::printf("%.3e", sols[i].max_int_viol);
+        std::cout << ",\"exact_repaired_feas\":" << (sols[i].exact_repaired_feas ? "true" : "false")
+                  << ",\"exact_repaired_obj\":";
+        std::printf("%.9f", sols[i].exact_repaired_obj);
+        std::cout << ",\"exact_repaired_obj_num\":\"" << sols[i].exact_repaired_obj_q.num_str() << "\""
+                  << ",\"exact_repaired_obj_den\":\"" << sols[i].exact_repaired_obj_q.den_str() << "\""
+                  << ",\"raw_obj_num\":\"" << sols[i].raw_obj_q.num_str() << "\""
+                  << ",\"raw_obj_den\":\"" << sols[i].raw_obj_q.den_str() << "\""
+                  << ",\"max_row_viol_num\":\"" << sols[i].max_row_viol_q.num_str() << "\""
+                  << ",\"max_row_viol_den\":\"" << sols[i].max_row_viol_q.den_str() << "\""
+                  << ",\"max_bnd_viol_num\":\"" << sols[i].max_bnd_viol_q.num_str() << "\""
+                  << ",\"max_bnd_viol_den\":\"" << sols[i].max_bnd_viol_q.den_str() << "\""
+                  << ",\"max_int_viol_num\":\"" << sols[i].max_int_viol_q.num_str() << "\""
+                  << ",\"max_int_viol_den\":\"" << sols[i].max_int_viol_q.den_str() << "\""
+                  << "}";
     }
-    auto base_name = [](const std::string& p) {
-        size_t pos = p.find_last_of('/');
-        return (pos == std::string::npos) ? p : p.substr(pos + 1);
-    };
-    std::string mps_base = base_name(mps_path);
-    std::string mps_sha = sha256_file(mps_path);
-    need(pins.count(mps_base) == 1, "MPS filename not in pins: " + mps_base);
-    need(pins[mps_base] == mps_sha, "MPS SHA-256 mismatch for " + mps_base);
+    std::cout << "]}\n";
+}
 
-    std::set<std::string> seen_sols;
-    for (const auto& sp : sol_paths) {
-        std::string sb = base_name(sp);
-        need(seen_sols.insert(sb).second, "Duplicate solution argument: " + sb);
-        need(pins.count(sb) == 1, "Solution filename not in pins: " + sb);
-        need(pins[sb] == sha256_file(sp), "Solution SHA-256 mismatch for " + sb);
-    }
-
-    MpsModel m = load_raw_mps(mps_path);
-    std::vector<SolAudit> sols;
-    for (const auto& sp : sol_paths) {
-        sols.push_back(load_and_audit_solution(sp, m));
-    }
-
-    auto clines = read_gz_lines(cert_path);
-    need(!clines.empty() && clines[0] == "GSVM2RL_CERT_V1", "Bad certificate header");
+void verify_v1_cert(const std::vector<std::string>& clines, const std::string& mps_base,
+                    const std::string& mps_sha, const MpsModel& m, const std::vector<SolAudit>& sols) {
     size_t li = 1;
     auto next_tokens = [&]() -> std::vector<std::string> {
         while (li < clines.size() && clines[li].empty()) ++li;
         need(li < clines.size(), "Unexpected EOF in certificate");
         return split_ws(clines[li++]);
     };
-
-    auto t_inst = next_tokens();
+auto t_inst = next_tokens();
     need(t_inst.size() == 3 && t_inst[0] == "INSTANCE", "Bad INSTANCE line");
     int cert_k = parse_strict_int(t_inst[1]);
     int cert_n = parse_strict_int(t_inst[2]);
@@ -1094,7 +1108,7 @@ int main(int argc, char** argv) {
     need(mpq_equal(weight_sum.q, one.q), "Partition weight sum != 1");
     need(have_global_min && mpq_equal(global_min.q, claimed_global.q), "Global bound mismatch");
 
-    std::cout << "{\"verifier\":\"A_cpp_gmp\""
+    std::cout << "{\"verifier\":\"A_cpp_gmp\",\"cert_format\":\"v1_onefold\""
               << ",\"instance\":\"gsvm2rl" << cert_k << "\""
               << ",\"n\":" << m.n
               << ",\"mps_sha256\":\"" << mps_sha << "\""
@@ -1134,5 +1148,847 @@ int main(int argc, char** argv) {
                   << "}";
     }
     std::cout << "]}\n";
+}
+
+
+
+void verify_v2_box_cert(const std::vector<std::string>& clines, const std::string& mps_base,
+                        const std::string& mps_sha, const MpsModel& m, const std::vector<SolAudit>& sols) {
+    size_t li = 1;
+    auto next_tokens = [&]() -> std::vector<std::string> {
+        while (li < clines.size() && clines[li].empty()) ++li;
+        need(li < clines.size(), "Unexpected EOF in v2 certificate");
+        return split_ws(clines[li++]);
+    };
+
+    auto ti = next_tokens();
+    need(ti.size() == 4 && ti[0] == "INSTANCE", "Bad v2 INSTANCE line");
+    int cert_k = parse_strict_int(ti[1]);
+    int cert_n = parse_strict_int(ti[2]);
+    int r = parse_strict_int(ti[3]);
+    need(cert_n == m.n && r >= 1 && r <= 32, "Bad v2 instance dimensions");
+    int d = r + 1;
+    need(mps_base == ("gsvm2rl" + std::to_string(cert_k) + ".mps.gz"), "Certificate k != MPS filename");
+
+    auto tsha = next_tokens();
+    need(tsha.size() == 2 && tsha[0] == "MPS_SHA256", "Bad MPS_SHA256 line");
+    need(tsha[1].size() == 64 && tsha[1] == mps_sha, "Certificate MPS_SHA256 mismatch");
+
+    auto tglb = next_tokens();
+    need(tglb.size() == 3 && tglb[0] == "GLOBAL_LB", "Bad GLOBAL_LB line");
+    Rat global_lb = parse_int_rat(tglb[1], tglb[2]);
+    need(mpq_sgn(global_lb.q) >= 0, "Negative GLOBAL_LB");
+
+    auto tpub = next_tokens();
+    need(tpub.size() == 3 && tpub[0] == "PRIMAL_UB", "Bad PRIMAL_UB line");
+    Rat primal_ub = parse_int_rat(tpub[1], tpub[2]);
+    need(mpq_cmp(global_lb.q, primal_ub.q) <= 0, "GLOBAL_LB > PRIMAL_UB");
+
+    // 1. Exact primal witness verification directly against raw MPS
+    auto tu = next_tokens();
+    need(tu.size() >= 2 && tu[0] == "PRIMAL_U", "Bad PRIMAL_U line");
+    int nnz_u = parse_strict_int(tu[1]);
+    need(nnz_u >= 0 && nnz_u <= m.n && tu.size() == static_cast<size_t>(2 + 3 * nnz_u), "Bad PRIMAL_U length");
+    std::vector<Rat> u_vec(m.n, Rat(0));
+    std::set<int> seen_u;
+    for (int p_i = 0; p_i < nnz_u; ++p_i) {
+        int j = parse_strict_int(tu[2 + 3 * p_i]);
+        need(j >= 0 && j < m.n && seen_u.insert(j).second, "Bad/duplicate PRIMAL_U index");
+        u_vec[j] = parse_int_rat(tu[3 + 3 * p_i], tu[4 + 3 * p_i]);
+    }
+
+    auto tb = next_tokens();
+    need(tb.size() == 3 && tb[0] == "PRIMAL_B", "Bad PRIMAL_B line");
+    Rat b_val = parse_int_rat(tb[1], tb[2]);
+
+    auto tz1 = next_tokens();
+    need(tz1.size() >= 2 && tz1[0] == "PRIMAL_Z1", "Bad PRIMAL_Z1 line");
+    int n_pz1 = parse_strict_int(tz1[1]);
+    need(n_pz1 >= 0 && n_pz1 <= m.n && tz1.size() == static_cast<size_t>(2 + n_pz1), "Bad PRIMAL_Z1 length");
+    std::vector<uint8_t> pz1(m.n, 0);
+    std::set<int> seen_pz1;
+    for (int p_i = 0; p_i < n_pz1; ++p_i) {
+        int ri = parse_strict_int(tz1[2 + p_i]);
+        need(ri >= 0 && ri < m.n && seen_pz1.insert(ri).second, "Bad/duplicate PRIMAL_Z1 index");
+        pz1[ri] = 1;
+    }
+
+    Rat primal_obj(0), one(1), two(2), hundred(100), prod, abs_u, need_xi, au;
+    for (int j = 0; j < m.n; ++j) {
+        mpq_abs(abs_u.q, u_vec[j].q);
+        mpq_mul(prod.q, m.cs[j].q, abs_u.q);
+        mpq_add(primal_obj.q, primal_obj.q, prod.q);
+    }
+    for (int i = 0; i < m.n; ++i) {
+        mpq_set_si(au.q, 0, 1);
+        for (const auto& [j, aij] : m.AR[i]) {
+            if (mpq_sgn(u_vec[j].q) != 0) {
+                mpq_mul(prod.q, aij.q, u_vec[j].q);
+                mpq_add(au.q, au.q, prod.q);
+            }
+        }
+        if (m.y[i] > 0) mpq_add(au.q, au.q, b_val.q);
+        else mpq_sub(au.q, au.q, b_val.q);
+        mpq_set(need_xi.q, one.q);
+        if (pz1[i]) mpq_sub(need_xi.q, need_xi.q, hundred.q);
+        mpq_sub(need_xi.q, need_xi.q, au.q);
+        if (mpq_sgn(need_xi.q) < 0) mpq_set_si(need_xi.q, 0, 1);
+        need(mpq_cmp(need_xi.q, two.q) <= 0, "Primal witness infeasible: xi > 2");
+        mpq_mul(prod.q, m.cx[i].q, need_xi.q);
+        mpq_add(primal_obj.q, primal_obj.q, prod.q);
+        if (pz1[i]) mpq_add(primal_obj.q, primal_obj.q, m.cz[i].q);
+    }
+    need(mpq_equal(primal_obj.q, primal_ub.q),
+         "Primal witness objective mismatch: " + fmt_rat_bounded(primal_obj) + " vs " + fmt_rat_bounded(primal_ub));
+
+    // 2. Factor scale + P_ROW + Q_ROW
+    auto tfs = next_tokens();
+    need(tfs.size() == 5 && tfs[0] == "FACTOR_SCALE", "Bad FACTOR_SCALE line");
+    BigInt D = parse_bigint(tfs[1], false);
+    BigInt SV = parse_bigint(tfs[2], false);
+    BigInt delta_num = parse_bigint(tfs[3], false);
+    BigInt delta_den = parse_bigint(tfs[4], false);
+    need(mpz_sgn(D.z) > 0 && mpz_sgn(SV.z) > 0 && mpz_sgn(delta_num.z) >= 0 && mpz_sgn(delta_den.z) > 0,
+         "Bad FACTOR_SCALE parameters");
+    BigInt delta_num_D, DELTA_D, rem_d;
+    mpz_mul(delta_num_D.z, delta_num.z, D.z);
+    mpz_tdiv_qr(DELTA_D.z, rem_d.z, delta_num_D.z, delta_den.z);
+    need(mpz_sgn(rem_d.z) == 0, "delta must be an integer multiple of 1/D");
+    Rat delta_q;
+    mpz_set(mpq_numref(delta_q.q), delta_num.z);
+    mpz_set(mpq_denref(delta_q.q), delta_den.z);
+    mpq_canonicalize(delta_q.q);
+
+    std::vector<std::vector<BigInt>> P_int(m.n, std::vector<BigInt>(r));
+    for (int i = 0; i < m.n; ++i) {
+        auto tp = next_tokens();
+        need(tp.size() == static_cast<size_t>(2 + r) && tp[0] == "P_ROW", "Bad P_ROW line");
+        int ri = parse_strict_int(tp[1]);
+        need(ri == i, "Out-of-order P_ROW");
+        for (int k = 0; k < r; ++k) P_int[i][k] = parse_bigint(tp[2 + k], true);
+    }
+
+    std::vector<std::vector<BigInt>> Q_int(r, std::vector<BigInt>(m.n));
+    for (int k = 0; k < r; ++k) {
+        auto tq = next_tokens();
+        need(tq.size() == static_cast<size_t>(2 + m.n) && tq[0] == "Q_ROW", "Bad Q_ROW line");
+        int rk = parse_strict_int(tq[1]);
+        need(rk == k, "Out-of-order Q_ROW");
+        for (int j = 0; j < m.n; ++j) Q_int[k][j] = parse_bigint(tq[2 + j], true);
+    }
+
+    // 3. Exact raw-MPS rank-residual check: eps = max_{i,j} |A_{i,j} - (PQ)_{i,j}|, eps * GLOBAL_LB <= delta
+    BigInt A_scale(1);
+    for (int i = 0; i < m.n; ++i) {
+        for (const auto& [j, aij] : m.AR[i]) {
+            (void)j;
+            mpz_lcm(A_scale.z, A_scale.z, mpq_denref(aij.q));
+        }
+    }
+    BigInt D2, M_den, mul_A, mul_PQ, max_e_num(0), pq, e_num, tmp1, tmp2;
+    mpz_mul(D2.z, D.z, D.z);
+    mpz_lcm(M_den.z, A_scale.z, D2.z);
+    mpz_divexact(mul_A.z, M_den.z, A_scale.z);
+    mpz_divexact(mul_PQ.z, M_den.z, D2.z);
+
+    std::vector<BigInt> row_map(m.n);
+    for (int i = 0; i < m.n; ++i) {
+        for (int j = 0; j < m.n; ++j) mpz_set_ui(row_map[j].z, 0);
+        for (const auto& [j, aij] : m.AR[i]) {
+            mpz_divexact(tmp1.z, A_scale.z, mpq_denref(aij.q));
+            mpz_mul(row_map[j].z, mpq_numref(aij.q), tmp1.z);
+        }
+        for (int j = 0; j < m.n; ++j) {
+            mpz_set_ui(pq.z, 0);
+            for (int k = 0; k < r; ++k) {
+                mpz_addmul(pq.z, P_int[i][k].z, Q_int[k][j].z);
+            }
+            mpz_mul(tmp1.z, row_map[j].z, mul_A.z);
+            mpz_mul(tmp2.z, pq.z, mul_PQ.z);
+            mpz_sub(e_num.z, tmp1.z, tmp2.z);
+            mpz_abs(e_num.z, e_num.z);
+            if (mpz_cmp(e_num.z, max_e_num.z) > 0) mpz_set(max_e_num.z, e_num.z);
+        }
+    }
+    Rat eps_q;
+    mpz_set(mpq_numref(eps_q.q), max_e_num.z);
+    mpz_set(mpq_denref(eps_q.q), M_den.z);
+    mpq_canonicalize(eps_q.q);
+    Rat eps_lb;
+    mpq_mul(eps_lb.q, eps_q.q, global_lb.q);
+    need(mpq_cmp(eps_lb.q, delta_q.q) <= 0,
+         "Rank residual not absorbed: eps*LB=" + fmt_rat_bounded(eps_lb) + " > delta=" + fmt_rat_bounded(delta_q));
+
+    // Build K_int[i][0..r-1] = P_int[i], K_int[i][r] = y[i] * D
+    std::vector<std::vector<BigInt>> K_int(m.n, std::vector<BigInt>(d));
+    for (int i = 0; i < m.n; ++i) {
+        for (int k = 0; k < r; ++k) K_int[i][k] = P_int[i][k];
+        mpz_mul_si(K_int[i][r].z, D.z, static_cast<long>(m.y[i]));
+    }
+
+    // 4. Exact Root Box & 2*d Root Dual certifications
+    auto trb = next_tokens();
+    need(trb.size() == static_cast<size_t>(2 * d + 2) && trb[0] == "ROOT_BOX" && trb[1 + d] == "|",
+         "Bad ROOT_BOX line");
+    std::vector<BigInt> root_lo(d), root_hi(d);
+    for (int j = 0; j < d; ++j) {
+        root_lo[j] = parse_bigint(trb[1 + j], true);
+        root_hi[j] = parse_bigint(trb[2 + d + j], true);
+        need(mpz_cmp(root_lo[j].z, root_hi[j].z) < 0, "Empty or inverted ROOT_BOX");
+    }
+
+    Rat m101_delta(-101);
+    mpq_sub(m101_delta.q, m101_delta.q, delta_q.q);
+    std::set<std::pair<int, int>> seen_rduals;
+    for (int rd_i = 0; rd_i < 2 * d; ++rd_i) {
+        auto trd = next_tokens();
+        need(trd.size() >= 4 && trd[0] == "ROOT_DUAL", "Bad ROOT_DUAL line");
+        int coord = parse_strict_int(trd[1]);
+        int sgn = parse_strict_int(trd[2]);
+        int k_act = parse_strict_int(trd[3]);
+        need(coord >= 0 && coord < d && (sgn == 1 || sgn == -1), "Bad ROOT_DUAL coord/sign");
+        need(seen_rduals.insert({coord, sgn}).second, "Duplicate ROOT_DUAL");
+        need(k_act >= 1 && trd.size() == static_cast<size_t>(4 + 3 * k_act), "Bad ROOT_DUAL length");
+
+        std::set<int> seen_r;
+        Rat nu_sum(0);
+        std::vector<Rat> acc_k(d, Rat(0));
+        Rat K_rk;
+        for (int t_i = 0; t_i < k_act; ++t_i) {
+            int ri = parse_strict_int(trd[4 + 3 * t_i]);
+            need(ri >= 0 && ri < m.n && seen_r.insert(ri).second, "Bad/duplicate row in ROOT_DUAL");
+            Rat nu = parse_int_rat(trd[5 + 3 * t_i], trd[6 + 3 * t_i]);
+            need(mpq_sgn(nu.q) >= 0, "Negative multiplier in ROOT_DUAL");
+            mpq_add(nu_sum.q, nu_sum.q, nu.q);
+            for (int k = 0; k < d; ++k) {
+                mpz_set(mpq_numref(K_rk.q), K_int[ri][k].z);
+                mpz_set(mpq_denref(K_rk.q), D.z);
+                mpq_canonicalize(K_rk.q);
+                mpq_mul(prod.q, nu.q, K_rk.q);
+                mpq_add(acc_k[k].q, acc_k[k].q, prod.q);
+            }
+        }
+        for (int k = 0; k < d; ++k) {
+            Rat target_k(k == coord ? sgn : 0);
+            need(mpq_equal(acc_k[k].q, target_k.q), "ROOT_DUAL stationarity failed");
+        }
+        Rat bound_q, box_q;
+        mpq_mul(bound_q.q, m101_delta.q, nu_sum.q);
+        if (sgn == 1) {
+            mpz_set(mpq_numref(box_q.q), root_lo[coord].z);
+            mpz_set(mpq_denref(box_q.q), SV.z);
+            mpq_canonicalize(box_q.q);
+            need(mpq_cmp(box_q.q, bound_q.q) <= 0, "ROOT_BOX lo too tight");
+        } else {
+            mpq_neg(bound_q.q, bound_q.q);
+            mpz_set(mpq_numref(box_q.q), root_hi[coord].z);
+            mpz_set(mpq_denref(box_q.q), SV.z);
+            mpq_canonicalize(box_q.q);
+            need(mpq_cmp(box_q.q, bound_q.q) >= 0, "ROOT_BOX hi too tight");
+        }
+    }
+    need(static_cast<int>(seen_rduals.size()) == 2 * d, "Incomplete ROOT_DUAL set");
+
+    // 5. Exact Gauge vector check
+    auto tgau = next_tokens();
+    need(tgau.size() == static_cast<size_t>(2 + r) && tgau[0] == "GAUGE", "Bad GAUGE line");
+    BigInt G_den = parse_bigint(tgau[1], false);
+    need(mpz_sgn(G_den.z) > 0, "Non-positive GAUGE denominator");
+    std::vector<BigInt> G_num(r);
+    for (int k = 0; k < r; ++k) G_num[k] = parse_bigint(tgau[2 + k], true);
+    BigInt GD;
+    mpz_mul(GD.z, G_den.z, D.z);
+    for (int j = 0; j < m.n; ++j) {
+        BigInt gq_num(0);
+        for (int k = 0; k < r; ++k) mpz_addmul(gq_num.z, G_num[k].z, Q_int[k][j].z);
+        mpz_abs(gq_num.z, gq_num.z);
+        Rat gq_r;
+        mpz_set(mpq_numref(gq_r.q), gq_num.z);
+        mpz_set(mpq_denref(gq_r.q), GD.z);
+        mpq_canonicalize(gq_r.q);
+        need(mpq_cmp(gq_r.q, m.cs[j].q) <= 0, "GAUGE dual violated");
+    }
+
+    // 6. Exact Raw-MPS Incumbent Dual check
+    auto tinc = next_tokens();
+    need(tinc.size() >= 4 && tinc[0] == "INCUMBENT_DUAL", "Bad INCUMBENT_DUAL line");
+    int n_iz1 = parse_strict_int(tinc[1]);
+    need(n_iz1 >= 0 && n_iz1 <= m.n && static_cast<size_t>(2 + n_iz1) < tinc.size() && tinc[2 + n_iz1] == "|",
+         "Bad INCUMBENT_DUAL Z1");
+    std::vector<uint8_t> inc_z1(m.n, 0);
+    std::set<int> seen_iz1;
+    for (int t_i = 0; t_i < n_iz1; ++t_i) {
+        int ri = parse_strict_int(tinc[2 + t_i]);
+        need(ri >= 0 && ri < m.n && seen_iz1.insert(ri).second, "Bad/duplicate INCUMBENT_DUAL Z1 index");
+        inc_z1[ri] = 1;
+    }
+    size_t pos_inc = static_cast<size_t>(3 + n_iz1);
+    need(pos_inc < tinc.size(), "Truncated INCUMBENT_DUAL");
+    int n_ialpha = parse_strict_int(tinc[pos_inc++]);
+    need(n_ialpha >= 0 && n_ialpha <= m.n && tinc.size() == pos_inc + static_cast<size_t>(3 * n_ialpha),
+         "Bad INCUMBENT_DUAL alpha length");
+    std::vector<Rat> inc_alpha(m.n, Rat(0));
+    std::set<int> seen_ia;
+    for (int t_i = 0; t_i < n_ialpha; ++t_i) {
+        int ri = parse_strict_int(tinc[pos_inc + 3 * t_i]);
+        need(ri >= 0 && ri < m.n && seen_ia.insert(ri).second, "Bad/duplicate INCUMBENT_DUAL alpha index");
+        Rat av = parse_int_rat(tinc[pos_inc + 3 * t_i + 1], tinc[pos_inc + 3 * t_i + 2]);
+        need(mpq_sgn(av.q) >= 0 && mpq_cmp(av.q, m.cx[ri].q) <= 0, "INCUMBENT_DUAL alpha out of [0, cx]");
+        inc_alpha[ri] = av;
+    }
+
+    Rat ay_sum(0), inc_dual_val(0), ninety_nine(99);
+    std::vector<Rat> aA_col(m.n, Rat(0));
+    for (int i = 0; i < m.n; ++i) {
+        if (mpq_sgn(inc_alpha[i].q) != 0) {
+            if (m.y[i] > 0) mpq_add(ay_sum.q, ay_sum.q, inc_alpha[i].q);
+            else mpq_sub(ay_sum.q, ay_sum.q, inc_alpha[i].q);
+            for (const auto& [j, aij] : m.AR[i]) {
+                mpq_mul(prod.q, inc_alpha[i].q, aij.q);
+                mpq_add(aA_col[j].q, aA_col[j].q, prod.q);
+            }
+        }
+        if (inc_z1[i]) {
+            mpq_add(inc_dual_val.q, inc_dual_val.q, m.cz[i].q);
+            mpq_mul(prod.q, ninety_nine.q, inc_alpha[i].q);
+            mpq_sub(inc_dual_val.q, inc_dual_val.q, prod.q);
+        } else {
+            mpq_add(inc_dual_val.q, inc_dual_val.q, inc_alpha[i].q);
+        }
+    }
+    need(mpq_sgn(ay_sum.q) == 0, "INCUMBENT_DUAL fails alpha^T y == 0");
+    for (int j = 0; j < m.n; ++j) {
+        mpq_abs(abs_u.q, aA_col[j].q);
+        need(mpq_cmp(abs_u.q, m.cs[j].q) <= 0, "INCUMBENT_DUAL fails |alpha^T A_j| <= cs_j");
+    }
+    need(mpq_cmp(inc_dual_val.q, global_lb.q) >= 0, "INCUMBENT_DUAL value < GLOBAL_LB");
+
+    // 7. Precompute exact GMP integer scales for zero-division tree verification
+    BigInt C_SCALE(1);
+    for (int i = 0; i < m.n; ++i) {
+        mpz_lcm(C_SCALE.z, C_SCALE.z, mpq_denref(m.cx[i].q));
+        mpz_lcm(C_SCALE.z, C_SCALE.z, mpq_denref(m.cz[i].q));
+    }
+    std::vector<BigInt> cx_int(m.n), cz_int(m.n), cz_DS(m.n);
+    BigInt DS, DELTA_DS, M101_DS, M99_DS, M1_DS, P1_DS, A_ONE_DS, A_M99_DS, A_M101_DS;
+    mpz_mul(DS.z, D.z, SV.z);
+    mpz_mul(DELTA_DS.z, DELTA_D.z, SV.z);
+    mpz_mul_si(M101_DS.z, DS.z, -101);
+    mpz_mul_si(M99_DS.z, DS.z, -99);
+    mpz_neg(M1_DS.z, DS.z);
+    mpz_set(P1_DS.z, DS.z);
+    mpz_sub(A_ONE_DS.z, P1_DS.z, DELTA_DS.z);
+    mpz_sub(A_M99_DS.z, M99_DS.z, DELTA_DS.z);
+    mpz_sub(A_M101_DS.z, M101_DS.z, DELTA_DS.z);
+
+    for (int i = 0; i < m.n; ++i) {
+        mpz_divexact(tmp1.z, C_SCALE.z, mpq_denref(m.cx[i].q));
+        mpz_mul(cx_int[i].z, mpq_numref(m.cx[i].q), tmp1.z);
+        mpz_divexact(tmp1.z, C_SCALE.z, mpq_denref(m.cz[i].q));
+        mpz_mul(cz_int[i].z, mpq_numref(m.cz[i].q), tmp1.z);
+        mpz_mul(cz_DS[i].z, cz_int[i].z, DS.z);
+    }
+    std::vector<BigInt> G_num_D(r);
+    for (int k = 0; k < r; ++k) mpz_mul(G_num_D[k].z, G_num[k].z, D.z);
+
+    // Precompute C_SCALE * DS * G_den * OPT_NUM (part of RHS)
+    BigInt OPT_RHS_BASE;
+    mpz_mul(OPT_RHS_BASE.z, mpq_numref(global_lb.q), C_SCALE.z);
+    mpz_mul(OPT_RHS_BASE.z, OPT_RHS_BASE.z, DS.z);
+    mpz_mul(OPT_RHS_BASE.z, OPT_RHS_BASE.z, G_den.z);
+
+    BigInt C_SCALE_G_DEN;
+    mpz_mul(C_SCALE_G_DEN.z, C_SCALE.z, G_den.z);
+
+    // Root active rows
+    struct StackFrame {
+        std::vector<BigInt> lo, hi;
+        std::vector<int> act;
+        std::vector<BigInt> Lt, Ut;
+        BigInt fbase;
+        int depth;
+    };
+
+    StackFrame root_f;
+    root_f.lo = root_lo;
+    root_f.hi = root_hi;
+    root_f.fbase = BigInt(0);
+    root_f.depth = 0;
+
+    BigInt lt_v, ut_v, l_raw, u_raw, lhs_u, lhs_l;
+    for (int i = 0; i < m.n; ++i) {
+        mpz_set_ui(lt_v.z, 0);
+        mpz_set_ui(ut_v.z, 0);
+        for (int j = 0; j < d; ++j) {
+            int s = mpz_sgn(K_int[i][j].z);
+            if (s > 0) {
+                mpz_addmul(lt_v.z, K_int[i][j].z, root_lo[j].z);
+                mpz_addmul(ut_v.z, K_int[i][j].z, root_hi[j].z);
+            } else if (s < 0) {
+                mpz_addmul(lt_v.z, K_int[i][j].z, root_hi[j].z);
+                mpz_addmul(ut_v.z, K_int[i][j].z, root_lo[j].z);
+            }
+        }
+        mpz_sub(l_raw.z, lt_v.z, DELTA_DS.z);
+        mpz_add(u_raw.z, ut_v.z, DELTA_DS.z);
+        if (mpz_cmp(l_raw.z, P1_DS.z) >= 0) continue;
+        mpz_sub(tmp1.z, P1_DS.z, u_raw.z);
+        mpz_mul(lhs_u.z, cx_int[i].z, tmp1.z);
+        if (mpz_cmp(lhs_u.z, cz_DS[i].z) >= 0 && mpz_cmp(l_raw.z, M99_DS.z) >= 0) {
+            mpz_add(root_f.fbase.z, root_f.fbase.z, cz_DS[i].z);
+            continue;
+        }
+        root_f.act.push_back(i);
+        root_f.Lt.push_back(lt_v);
+        root_f.Ut.push_back(ut_v);
+    }
+
+    // 8. Exact preorder binary box-partition tree verification
+    auto tth = next_tokens();
+    need(tth.size() == 4 && tth[0] == "TREE_NODES" && tth[2] == "LEAVES", "Bad TREE_NODES header");
+    long num_nodes = parse_strict_long(tth[1]);
+    long num_leaves = parse_strict_long(tth[3]);
+    need(num_leaves >= 1 && num_nodes == 2 * num_leaves - 1, "Invalid binary tree node/leaf counts");
+
+    std::vector<StackFrame> stack;
+    stack.push_back(std::move(root_f));
+    long visited_nodes = 0, visited_leaves = 0, n_env = 0, n_inc = 0, n_inf = 0;
+    Rat weight_sum(0), wterm;
+
+    // Scratch vectors for E leaves (avoid per-leaf allocations)
+    std::vector<uint8_t> has_env(m.n, 0), has_ex(m.n, 0), has_dom(m.n, 0);
+    std::vector<BigInt> env_v(m.n), ex_v(m.n), dom_v(m.n);
+    std::vector<int> touched_env, touched_ex, touched_dom;
+    std::vector<BigInt> q_k(d);
+    BigInt base_int, dual_a, lsum, l_cl, qj, box_pen, lhs_val, rhs_val, chk_l, chk_r;
+
+    while (!stack.empty()) {
+        StackFrame cur = std::move(stack.back());
+        stack.pop_back();
+        need(cur.depth <= MAX_TREE_DEPTH, "Tree depth overflow");
+        auto toks = next_tokens();
+        ++visited_nodes;
+        const std::string& kind = toks[0];
+
+        if (kind == "S") {
+            need(toks.size() == 4, "Bad S node line");
+            int c = parse_strict_int(toks[1]);
+            BigInt sp_n = parse_bigint(toks[2], true);
+            BigInt sp_d = parse_bigint(toks[3], false);
+            need(c >= 0 && c < d && mpz_sgn(sp_d.z) > 0, "Bad S split coordinate or denominator");
+            BigInt q_sv, r_sv, sp_int, dlo, dhi;
+            mpz_tdiv_qr(q_sv.z, r_sv.z, SV.z, sp_d.z);
+            need(mpz_sgn(r_sv.z) == 0, "Split denominator does not divide SV");
+            mpz_mul(sp_int.z, sp_n.z, q_sv.z);
+            need(mpz_cmp(cur.lo[c].z, sp_int.z) < 0 && mpz_cmp(sp_int.z, cur.hi[c].z) < 0,
+                 "Split point outside open box interval (lo, hi)");
+            mpz_sub(dlo.z, sp_int.z, cur.lo[c].z);
+            mpz_sub(dhi.z, sp_int.z, cur.hi[c].z);
+
+            StackFrame lf, rf;
+            lf.lo = cur.lo; lf.hi = cur.hi; lf.hi[c] = sp_int; lf.fbase = cur.fbase; lf.depth = cur.depth + 1;
+            rf.lo = cur.lo; rf.lo[c] = sp_int; rf.hi = cur.hi; rf.fbase = cur.fbase; rf.depth = cur.depth + 1;
+            lf.act.reserve(cur.act.size()); lf.Lt.reserve(cur.act.size()); lf.Ut.reserve(cur.act.size());
+            rf.act.reserve(cur.act.size()); rf.Lt.reserve(cur.act.size()); rf.Ut.reserve(cur.act.size());
+
+            BigInt llt, lut, rlt, rut;
+            for (size_t k_idx = 0; k_idx < cur.act.size(); ++k_idx) {
+                int i = cur.act[k_idx];
+                const BigInt& kc = K_int[i][c];
+                int ks = mpz_sgn(kc.z);
+                if (ks > 0) {
+                    mpz_set(llt.z, cur.Lt[k_idx].z);
+                    mpz_set(lut.z, cur.Ut[k_idx].z); mpz_addmul(lut.z, kc.z, dhi.z);
+                    mpz_set(rlt.z, cur.Lt[k_idx].z); mpz_addmul(rlt.z, kc.z, dlo.z);
+                    mpz_set(rut.z, cur.Ut[k_idx].z);
+                } else if (ks < 0) {
+                    mpz_set(llt.z, cur.Lt[k_idx].z); mpz_addmul(llt.z, kc.z, dhi.z);
+                    mpz_set(lut.z, cur.Ut[k_idx].z);
+                    mpz_set(rlt.z, cur.Lt[k_idx].z);
+                    mpz_set(rut.z, cur.Ut[k_idx].z); mpz_addmul(rut.z, kc.z, dlo.z);
+                } else {
+                    mpz_set(llt.z, cur.Lt[k_idx].z); mpz_set(lut.z, cur.Ut[k_idx].z);
+                    mpz_set(rlt.z, cur.Lt[k_idx].z); mpz_set(rut.z, cur.Ut[k_idx].z);
+                }
+                // Classify left
+                mpz_sub(l_raw.z, llt.z, DELTA_DS.z);
+                mpz_add(u_raw.z, lut.z, DELTA_DS.z);
+                if (mpz_cmp(l_raw.z, P1_DS.z) < 0) {
+                    mpz_sub(tmp1.z, P1_DS.z, u_raw.z);
+                    mpz_mul(lhs_u.z, cx_int[i].z, tmp1.z);
+                    if (mpz_cmp(lhs_u.z, cz_DS[i].z) >= 0 && mpz_cmp(l_raw.z, M99_DS.z) >= 0) {
+                        mpz_add(lf.fbase.z, lf.fbase.z, cz_DS[i].z);
+                    } else {
+                        lf.act.push_back(i); lf.Lt.push_back(llt); lf.Ut.push_back(lut);
+                    }
+                }
+                // Classify right
+                mpz_sub(l_raw.z, rlt.z, DELTA_DS.z);
+                mpz_add(u_raw.z, rut.z, DELTA_DS.z);
+                if (mpz_cmp(l_raw.z, P1_DS.z) < 0) {
+                    mpz_sub(tmp1.z, P1_DS.z, u_raw.z);
+                    mpz_mul(lhs_u.z, cx_int[i].z, tmp1.z);
+                    if (mpz_cmp(lhs_u.z, cz_DS[i].z) >= 0 && mpz_cmp(l_raw.z, M99_DS.z) >= 0) {
+                        mpz_add(rf.fbase.z, rf.fbase.z, cz_DS[i].z);
+                    } else {
+                        rf.act.push_back(i); rf.Lt.push_back(rlt); rf.Ut.push_back(rut);
+                    }
+                }
+            }
+            stack.push_back(std::move(rf));
+            stack.push_back(std::move(lf));
+
+        } else if (kind == "I") {
+            need(toks.size() == 2, "Bad I leaf line");
+            ++visited_leaves; ++n_inf;
+            mpz_set_ui(mpq_numref(wterm.q), 1);
+            mpz_set_ui(mpq_denref(wterm.q), 1);
+            mpz_mul_2exp(mpq_denref(wterm.q), mpq_denref(wterm.q), static_cast<mp_bitcnt_t>(cur.depth));
+            mpq_add(weight_sum.q, weight_sum.q, wterm.q);
+
+            int ri = parse_strict_int(toks[1]);
+            need(ri >= 0 && ri < m.n, "I leaf row out of range");
+            mpz_set_ui(ut_v.z, 0);
+            for (int j = 0; j < d; ++j) {
+                int s = mpz_sgn(K_int[ri][j].z);
+                if (s > 0) mpz_addmul(ut_v.z, K_int[ri][j].z, cur.hi[j].z);
+                else if (s < 0) mpz_addmul(ut_v.z, K_int[ri][j].z, cur.lo[j].z);
+            }
+            mpz_add(u_raw.z, ut_v.z, DELTA_DS.z);
+            need(mpz_cmp(u_raw.z, M101_DS.z) < 0, "I leaf row not strictly infeasible (U >= -101)");
+
+        } else if (kind == "C") {
+            need(toks.size() == 2, "Bad C leaf line");
+            ++visited_leaves; ++n_inc;
+            mpz_set_ui(mpq_numref(wterm.q), 1);
+            mpz_set_ui(mpq_denref(wterm.q), 1);
+            mpz_mul_2exp(mpq_denref(wterm.q), mpq_denref(wterm.q), static_cast<mp_bitcnt_t>(cur.depth));
+            mpq_add(weight_sum.q, weight_sum.q, wterm.q);
+
+            int inc_id = parse_strict_int(toks[1]);
+            need(inc_id == 0, "Unknown incumbent dual ID");
+            for (int i = 0; i < m.n; ++i) {
+                mpz_set_ui(lt_v.z, 0);
+                mpz_set_ui(ut_v.z, 0);
+                for (int j = 0; j < d; ++j) {
+                    int s = mpz_sgn(K_int[i][j].z);
+                    if (s > 0) {
+                        mpz_addmul(lt_v.z, K_int[i][j].z, cur.lo[j].z);
+                        mpz_addmul(ut_v.z, K_int[i][j].z, cur.hi[j].z);
+                    } else if (s < 0) {
+                        mpz_addmul(lt_v.z, K_int[i][j].z, cur.hi[j].z);
+                        mpz_addmul(ut_v.z, K_int[i][j].z, cur.lo[j].z);
+                    }
+                }
+                if (inc_z1[i]) {
+                    mpz_add(u_raw.z, ut_v.z, DELTA_DS.z);
+                    need(mpz_cmp(u_raw.z, M1_DS.z) < 0, "C leaf fails forced z=1 (U >= -1)");
+                } else if (mpq_sgn(inc_alpha[i].q) > 0) {
+                    mpz_sub(l_raw.z, lt_v.z, DELTA_DS.z);
+                    mpz_sub(tmp1.z, P1_DS.z, l_raw.z);
+                    mpz_mul(chk_l.z, mpq_numref(inc_alpha[i].q), tmp1.z);
+                    mpz_mul(chk_l.z, chk_l.z, C_SCALE.z);
+                    mpz_mul(chk_r.z, cz_DS[i].z, mpq_denref(inc_alpha[i].q));
+                    need(mpz_cmp(chk_l.z, chk_r.z) <= 0, "C leaf fails alpha_i*(1-L_i) <= cz_i");
+                }
+            }
+
+        } else if (kind == "E") {
+            need(toks.size() >= 8, "Bad E leaf line");
+            ++visited_leaves; ++n_env;
+            mpz_set_ui(mpq_numref(wterm.q), 1);
+            mpz_set_ui(mpq_denref(wterm.q), 1);
+            mpz_mul_2exp(mpq_denref(wterm.q), mpq_denref(wterm.q), static_cast<mp_bitcnt_t>(cur.depth));
+            mpq_add(weight_sum.q, weight_sum.q, wterm.q);
+
+            BigInt qden = parse_bigint(toks[1], false);
+            BigInt gn = parse_bigint(toks[2], false);
+            need(mpz_sgn(qden.z) > 0 && mpz_sgn(gn.z) >= 0 && mpz_cmp(gn.z, qden.z) <= 0,
+                 "Bad E leaf qden or gamma");
+
+            int n_el = parse_strict_int(toks[3]);
+            need(n_el >= 0, "Negative env count in E leaf");
+            size_t pos = 4;
+            need(pos + static_cast<size_t>(2 * n_el) < toks.size(), "Truncated E leaf env list");
+            touched_env.clear(); touched_ex.clear(); touched_dom.clear();
+            for (int t_i = 0; t_i < n_el; ++t_i) {
+                int ri = parse_strict_int(toks[pos]);
+                BigInt rv = parse_bigint(toks[pos + 1], false);
+                need(ri >= 0 && ri < m.n && !has_env[ri] && mpz_sgn(rv.z) >= 0, "Bad/duplicate env term in E leaf");
+                has_env[ri] = 1; env_v[ri] = std::move(rv); touched_env.push_back(ri);
+                pos += 2;
+            }
+            need(toks[pos] == "|", "Missing first | in E leaf");
+            ++pos;
+
+            need(pos < toks.size(), "Truncated E leaf ex count");
+            int n_exl = parse_strict_int(toks[pos++]);
+            need(n_exl >= 0 && pos + static_cast<size_t>(2 * n_exl) < toks.size(), "Truncated E leaf ex list");
+            for (int t_i = 0; t_i < n_exl; ++t_i) {
+                int ri = parse_strict_int(toks[pos]);
+                BigInt rv = parse_bigint(toks[pos + 1], false);
+                need(ri >= 0 && ri < m.n && !has_ex[ri] && mpz_sgn(rv.z) >= 0, "Bad/duplicate ex term in E leaf");
+                has_ex[ri] = 1; ex_v[ri] = std::move(rv); touched_ex.push_back(ri);
+                pos += 2;
+            }
+            need(toks[pos] == "|", "Missing second | in E leaf");
+            ++pos;
+
+            need(pos < toks.size(), "Truncated E leaf dom count");
+            int n_doml = parse_strict_int(toks[pos++]);
+            need(n_doml >= 0 && pos + static_cast<size_t>(2 * n_doml) == toks.size(), "Bad E leaf dom list length");
+            for (int t_i = 0; t_i < n_doml; ++t_i) {
+                int ri = parse_strict_int(toks[pos]);
+                BigInt rv = parse_bigint(toks[pos + 1], false);
+                need(ri >= 0 && ri < m.n && !has_dom[ri] && mpz_sgn(rv.z) >= 0, "Bad/duplicate dom term in E leaf");
+                has_dom[ri] = 1; dom_v[ri] = std::move(rv); touched_dom.push_back(ri);
+                pos += 2;
+            }
+
+            mpz_set(base_int.z, cur.fbase.z);
+            mpz_set_ui(dual_a.z, 0);
+            for (int j = 0; j < d; ++j) mpz_set_ui(q_k[j].z, 0);
+            int used_env = 0, used_ex = 0, used_dom = 0;
+
+            for (size_t k_idx = 0; k_idx < cur.act.size(); ++k_idx) {
+                int i = cur.act[k_idx];
+                mpz_sub(l_raw.z, cur.Lt[k_idx].z, DELTA_DS.z);
+                mpz_add(u_raw.z, cur.Ut[k_idx].z, DELTA_DS.z);
+                if (mpz_cmp(l_raw.z, M101_DS.z) < 0) mpz_set(l_cl.z, M101_DS.z);
+                else mpz_set(l_cl.z, l_raw.z);
+                mpz_set_ui(lsum.z, 0);
+
+                if (has_dom[i]) {
+                    ++used_dom;
+                    mpz_addmul(dual_a.z, dom_v[i].z, A_M101_DS.z);
+                    mpz_add(lsum.z, lsum.z, dom_v[i].z);
+                }
+                if (has_ex[i]) {
+                    ++used_ex;
+                    mpz_mul(chk_l.z, ex_v[i].z, C_SCALE.z);
+                    mpz_mul(chk_r.z, cx_int[i].z, qden.z);
+                    need(mpz_cmp(chk_l.z, chk_r.z) <= 0, "E leaf excess cap violated");
+                    mpz_addmul(dual_a.z, ex_v[i].z, A_M99_DS.z);
+                    mpz_add(lsum.z, lsum.z, ex_v[i].z);
+                }
+                mpz_sub(tmp1.z, P1_DS.z, u_raw.z);
+                mpz_mul(lhs_u.z, cx_int[i].z, tmp1.z);
+                if (mpz_cmp(lhs_u.z, cz_DS[i].z) >= 0) {
+                    need(!has_env[i], "E leaf env multiplier forbidden on full row");
+                    mpz_add(base_int.z, base_int.z, cz_DS[i].z);
+                } else {
+                    mpz_sub(tmp1.z, P1_DS.z, l_cl.z);
+                    mpz_mul(lhs_l.z, cx_int[i].z, tmp1.z);
+                    if (mpz_cmp(lhs_l.z, cz_DS[i].z) <= 0) {
+                        if (has_env[i]) {
+                            ++used_env;
+                            mpz_mul(chk_l.z, env_v[i].z, C_SCALE.z);
+                            mpz_mul(chk_r.z, cx_int[i].z, qden.z);
+                            need(mpz_cmp(chk_l.z, chk_r.z) <= 0, "E leaf hinge cap violated");
+                            mpz_addmul(dual_a.z, env_v[i].z, A_ONE_DS.z);
+                            mpz_add(lsum.z, lsum.z, env_v[i].z);
+                        }
+                    } else if (mpz_cmp(u_raw.z, P1_DS.z) >= 0) {
+                        if (has_env[i]) {
+                            ++used_env;
+                            mpz_mul(chk_l.z, env_v[i].z, C_SCALE.z);
+                            mpz_mul(chk_l.z, chk_l.z, tmp1.z);
+                            mpz_mul(chk_r.z, cz_DS[i].z, qden.z);
+                            need(mpz_cmp(chk_l.z, chk_r.z) <= 0, "E leaf chord1 cap violated");
+                            mpz_addmul(dual_a.z, env_v[i].z, A_ONE_DS.z);
+                            mpz_add(lsum.z, lsum.z, env_v[i].z);
+                        }
+                    } else {
+                        mpz_add(base_int.z, base_int.z, lhs_u.z);
+                        if (has_env[i]) {
+                            ++used_env;
+                            mpz_sub(tmp2.z, u_raw.z, l_cl.z);
+                            mpz_mul(chk_l.z, env_v[i].z, C_SCALE.z);
+                            mpz_mul(chk_l.z, chk_l.z, tmp2.z);
+                            mpz_sub(chk_r.z, cz_DS[i].z, lhs_u.z);
+                            mpz_mul(chk_r.z, chk_r.z, qden.z);
+                            need(mpz_cmp(chk_l.z, chk_r.z) <= 0, "E leaf chord2 cap violated");
+                            mpz_sub(tmp2.z, u_raw.z, DELTA_DS.z);
+                            mpz_addmul(dual_a.z, env_v[i].z, tmp2.z);
+                            mpz_add(lsum.z, lsum.z, env_v[i].z);
+                        }
+                    }
+                }
+                if (mpz_sgn(lsum.z) != 0) {
+                    for (int j = 0; j < d; ++j) mpz_addmul(q_k[j].z, lsum.z, K_int[i][j].z);
+                }
+            }
+
+            for (int ri : touched_env) has_env[ri] = 0;
+            for (int ri : touched_ex) has_ex[ri] = 0;
+            for (int ri : touched_dom) has_dom[ri] = 0;
+            need(used_env == n_el && used_ex == n_exl && used_dom == n_doml,
+                 "E leaf cites inactive/fixed row multiplier");
+
+            mpz_set_ui(box_pen.z, 0);
+            for (int j = 0; j < d; ++j) {
+                mpz_mul(qj.z, q_k[j].z, G_den.z);
+                if (j < r && mpz_sgn(gn.z) != 0) {
+                    mpz_submul(qj.z, gn.z, G_num_D[j].z);
+                }
+                int s = mpz_sgn(qj.z);
+                if (s > 0) mpz_addmul(box_pen.z, qj.z, cur.hi[j].z);
+                else if (s < 0) mpz_addmul(box_pen.z, qj.z, cur.lo[j].z);
+            }
+
+            // lhs_val = (base_int * qden * G_den + dual_a * C_SCALE * G_den - box_pen * C_SCALE) * OPT_DEN
+            mpz_mul(lhs_val.z, base_int.z, qden.z);
+            mpz_mul(lhs_val.z, lhs_val.z, G_den.z);
+            mpz_addmul(lhs_val.z, dual_a.z, C_SCALE_G_DEN.z);
+            mpz_submul(lhs_val.z, box_pen.z, C_SCALE.z);
+            mpz_mul(lhs_val.z, lhs_val.z, mpq_denref(global_lb.q));
+
+            mpz_mul(rhs_val.z, OPT_RHS_BASE.z, qden.z);
+            need(mpz_cmp(lhs_val.z, rhs_val.z) >= 0,
+                 "E leaf " + std::to_string(visited_leaves) + " exact-Q bound below GLOBAL_LB");
+        } else {
+            fail("Unknown tree node kind: " + kind);
+        }
+    }
+
+    need(visited_nodes == num_nodes && visited_leaves == num_leaves, "Tree node/leaf count mismatch");
+    need(mpq_equal(weight_sum.q, one.q), "Box partition weight sum != 1");
+
+    auto te = next_tokens();
+    need(te.size() == 1 && te[0] == "END", "Missing END marker");
+    while (li < clines.size()) {
+        need(clines[li].empty(), "Trailing lines after END");
+        ++li;
+    }
+
+    Rat gap_q;
+    mpq_sub(gap_q.q, primal_ub.q, global_lb.q);
+    bool exact_opt = (mpq_sgn(gap_q.q) == 0);
+
+    std::cout << "{\"verifier\":\"A_cpp_gmp\""
+              << ",\"cert_format\":\"v2_box\""
+              << ",\"instance\":\"gsvm2rl" << cert_k << "\""
+              << ",\"n\":" << m.n
+              << ",\"mps_sha256\":\"" << mps_sha << "\""
+              << ",\"cuts\":0"
+              << ",\"splits\":" << (num_leaves - 1)
+              << ",\"leaves\":" << num_leaves
+              << ",\"leaf_counts\":{\"env\":" << n_env << ",\"inc\":" << n_inc << ",\"infeas\":" << n_inf << "}"
+              << ",\"global_lb_num\":\"" << global_lb.num_str() << "\""
+              << ",\"global_lb_den\":\"" << global_lb.den_str() << "\""
+              << ",\"global_lb_float\":";
+    std::printf("%.9f", global_lb.to_double());
+    std::cout << ",\"primal_ub_num\":\"" << primal_ub.num_str() << "\""
+              << ",\"primal_ub_den\":\"" << primal_ub.den_str() << "\""
+              << ",\"primal_ub_float\":";
+    std::printf("%.9f", primal_ub.to_double());
+    std::cout << ",\"exact_optimal\":" << (exact_opt ? "true" : "false")
+              << ",\"gap_num\":\"" << gap_q.num_str() << "\""
+              << ",\"gap_den\":\"" << gap_q.den_str() << "\""
+              << ",\"eps_num\":\"" << eps_q.num_str() << "\""
+              << ",\"eps_den\":\"" << eps_q.den_str() << "\""
+              << ",\"delta_num\":\"" << delta_q.num_str() << "\""
+              << ",\"delta_den\":\"" << delta_q.den_str() << "\""
+              << ",\"min_sol_lhs_num\":\"1\""
+              << ",\"min_sol_lhs_den\":\"1\"";
+    print_solutions_json(sols);
+}
+
+int main(int argc, char** argv) {
+    need(argc >= 4, "Usage: verify_gmp <mps.gz> <cert.gz> (<pins.tsv> | --pins <pins.tsv> | --allow-unpinned) [sol.gz ...]");
+    std::string mps_path = argv[1];
+    std::string cert_path = argv[2];
+    std::string pins_path;
+    bool has_pins = false;
+    bool allow_unpinned = false;
+    std::vector<std::string> sol_paths;
+
+    int argi = 3;
+    while (argi < argc) {
+        std::string a = argv[argi];
+        if (a == "--pins") {
+            need(!has_pins, "Duplicate --pins argument");
+            need(argi + 1 < argc, "Missing value after --pins");
+            pins_path = argv[argi + 1];
+            has_pins = true;
+            argi += 2;
+        } else if (a == "--allow-unpinned") {
+            need(!allow_unpinned, "Duplicate --allow-unpinned argument");
+            allow_unpinned = true;
+            ++argi;
+        } else if (a.size() >= 2 && a[0] == '-' && a[1] == '-') {
+            fail("Unknown CLI flag: " + a);
+        } else {
+            if (argi == 3 && !has_pins && !allow_unpinned) {
+                pins_path = a;
+                has_pins = true;
+            } else {
+                sol_paths.push_back(a);
+            }
+            ++argi;
+        }
+    }
+    need(!(has_pins && allow_unpinned), "Cannot combine --pins with --allow-unpinned");
+    need(has_pins || allow_unpinned, "Must supply pins file or --allow-unpinned");
+
+    auto base_name = [](const std::string& p) {
+        size_t pos = p.find_last_of('/');
+        return (pos == std::string::npos) ? p : p.substr(pos + 1);
+    };
+    std::string mps_base = base_name(mps_path);
+    std::string mps_sha = sha256_file(mps_path);
+    std::set<std::string> seen_sols;
+
+    if (!allow_unpinned) {
+        std::map<std::string, std::string> pins;
+        std::ifstream pfs(pins_path, std::ios::binary);
+        need(bool(pfs), "Cannot open pins file: " + pins_path);
+        std::string line;
+        while (std::getline(pfs, line, '\n')) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            for (unsigned char b : line) {
+                need(b == 0x09 || (b >= 0x20 && b <= 0x7e),
+                     "Forbidden control or non-ASCII byte in pins file: " + pins_path);
+            }
+            auto t = split_ws(line);
+            if (t.empty() || t[0][0] == '#') continue;
+            need(t.size() == 2 || t.size() == 3, "Bad pin line");
+            need(t[1].size() == 64, "Bad SHA-256 length in pin line");
+            for (char ch : t[1]) {
+                need((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'), "Bad SHA-256 hex in pin line");
+            }
+            need(pins.count(t[0]) == 0, "Duplicate pin entry: " + t[0]);
+            pins[t[0]] = t[1];
+        }
+        need(pins.count(mps_base) == 1, "MPS filename not in pins: " + mps_base);
+        need(pins[mps_base] == mps_sha, "MPS SHA-256 mismatch for " + mps_base);
+        for (const auto& sp : sol_paths) {
+            std::string sb = base_name(sp);
+            need(seen_sols.insert(sb).second, "Duplicate solution argument: " + sb);
+            need(pins.count(sb) == 1, "Solution filename not in pins: " + sb);
+            need(pins[sb] == sha256_file(sp), "Solution SHA-256 mismatch for " + sb);
+        }
+    } else {
+        for (const auto& sp : sol_paths) {
+            std::string sb = base_name(sp);
+            need(seen_sols.insert(sb).second, "Duplicate solution argument: " + sb);
+        }
+    }
+
+    MpsModel m = load_raw_mps(mps_path);
+    std::vector<SolAudit> sols;
+    for (const auto& sp : sol_paths) {
+        sols.push_back(load_and_audit_solution(sp, m));
+    }
+
+    auto clines = read_gz_lines(cert_path);
+    need(!clines.empty(), "Empty certificate");
+    if (clines[0] == "GSVM2RL_CERT_V1") {
+        verify_v1_cert(clines, mps_base, mps_sha, m, sols);
+    } else if (clines[0] == "GSVM2RL_BOX_CERT_V2") {
+        verify_v2_box_cert(clines, mps_base, mps_sha, m, sols);
+    } else {
+        fail("Bad certificate header: " + fmt_str_bounded(clines[0], 64));
+    }
     return 0;
 }

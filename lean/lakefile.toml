@@ -1,5 +1,5 @@
 name = "gsvm2rl"
-version = "1.0.0"
+version = "2.0.0"
 defaultTargets = ["Gsvm2rl"]
 
 [leanOptions]

@@ -1,9 +1,10 @@
 \documentclass[11pt,a4paper]{article}
-\usepackage[margin=2.2cm]{geometry}
+\usepackage[margin=2.0cm]{geometry}
 \usepackage{amsmath,amssymb,amsthm}
+\usepackage{array}
 \usepackage{booktabs}
 \usepackage{microtype}
-\emergencystretch=2.2em
+\emergencystretch=3em
 \usepackage{hyperref}
 
 \hypersetup{
@@ -11,7 +12,7 @@
   linkcolor=blue,
   citecolor=blue,
   urlcolor=blue,
-  pdftitle={Independently Certified Exact-Rational Dual Bounds for Open MIPLIB 2017 Ramp-Loss l1-SVM Instances},
+  pdftitle={Independently Certified Exact-Rational Optimality Closure for gsvm2rl11 and Dual Bounds for Open MIPLIB 2017 Ramp-Loss l1-SVM Instances},
   pdfauthor={Anders Houlberg}
 }
 
@@ -23,205 +24,221 @@
 \newcommand{\R}{\mathbb{R}}
 \newcommand{\Z}{\mathbb{Z}}
 
-\title{Independently Certified Exact-Rational Dual Bounds for Open MIPLIB 2017 Ramp-Loss $\ell_1$-SVM Instances}
+\title{Independently Certified Exact-Rational Optimality Closure for \texttt{gsvm2rl11} and Dual Bounds for Open MIPLIB 2017 Ramp-Loss $\ell_1$-SVM Instances}
 \author{Anders Houlberg\thanks{ORCID: \href{https://orcid.org/0009-0001-5943-3957}{0009-0001-5943-3957}. Ainders Math Lab, Copenhagen, Denmark.}}
-\date{December 30, 2026}
+\date{December 31, 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-We establish new independently verified exact-rational ($\Q$) dual lower bounds for the three open MIPLIB~2017 ramp-loss $\ell_1$-norm Support Vector Machine instances \texttt{gsvm2rl9}, \texttt{gsvm2rl11}, and \texttt{gsvm2rl12}. Working directly from the unmodified MIPLIB~2017 \texttt{.mps.gz} files, we combine $\ell_1$-gradient row-aggregation cuts in the combinatorial-Benders tradition with dynamic branch-and-cut over single-variable and cardinality set disjunctions, and export complete solver-free leaf-by-leaf exact-$\Q$ partition certificates. Our certified exact-$\Q$ dual bounds reach 5,378.2329 on \texttt{gsvm2rl9} (54.72\% gap reduction against COPT~10h~\cite{huang2026llm4mip}), 17,129.2899 on \texttt{gsvm2rl11} (93.36\% gap reduction against COPT~10h~\cite{huang2026llm4mip}), and 15.4937 on \texttt{gsvm2rl12} (34.62\% gap reduction against the LLM4MIP numerical bound 12.0993 and 52.76\% against LLM4MIP's own exact rational replay 8.3333~\cite{huang2026llm4mip}). Every certificate is independently replayed from raw MPS rational decimals without any MIP or LP solver by two distinct exact-arithmetic verifiers (standalone C++20/GMP under fatal AddressSanitizer and UndefinedBehaviorSanitizer, and pure Python standard-library exact fractions), while the generic rational cut soundness, four-way disjunction completeness, multiplier aggregation, explicit $\kappa$-scaling weak duality, and certificate-tree induction theorems are machine-checked in Lean~4.36.0 (77 theorems, 506 compiled constants, \texttt{import Init} only, \texttt{autoImplicit = false}, checked across four verification passes spanning three distinct Lean kernel implementations). All certificates are locally verified; no external MIPLIB submission or acceptance is claimed.
+We prove exact-rational ($\Q$) global optimality with zero optimality gap for the open MIPLIB~2017 ramp-loss $\ell_1$-norm Support Vector Machine instance \texttt{gsvm2rl11} and preserve independently certified exact-$\Q$ dual lower bounds for the remaining two open family members \texttt{gsvm2rl9} and \texttt{gsvm2rl12}. Working directly from the unmodified MIPLIB~2017 \texttt{.mps.gz} files, we exploit the near-rank-5 structure of \texttt{gsvm2rl11}'s $500 \times 500$ kernel matrix $A = PQ + E$ ($\|E\|_{\max} \approx 3.16 \times 10^{-13}$) to partition the 6-dimensional projected hyperplane space $(Qu, b) \in \R^6$ into 114,984 exact rational boxes. Every residual margin perturbation is rigorously absorbed in exact $\Q$ using the $\ell_1$-norm bound $\|u\|_1 \le \mathrm{OPT}^*$ ($\delta = 3/(5\times 10^8) = 6 \times 10^{-9} \ge \|E\|_{\max} \cdot \mathrm{OPT}^*$), non-incumbent leaves are certified via zero-division rational convex-envelope duals, and incumbent-region leaves are closed directly against the raw MPS matrix $A$ to exact primal-dual equality (exact-$\Q$ floor 18,121.6380, exact primal UB ceiled 18,121.6381, exact value $\approx 18{,}121.63800478122$, 100.00\% gap reduction, 0.00\% remaining gap, exact gap $0/1$). Our exact rational vertex witness is strictly tighter than MIPLIB~2017's exact-repaired \texttt{sol1} by $1.31 \times 10^{-12}$, and shows that MIPLIB~2017's lower raw objective for \texttt{sol2} (18,121.6376) is dominantly an artifact of its $8.09 \times 10^{-7}$ fractional binary violation together with smaller row- and continuous-repair contributions. For the rank-10 instances \texttt{gsvm2rl9} and \texttt{gsvm2rl12}, we retain our certified exact-$\Q$ 1-fold branch-and-cut bounds of 5,378.2329 (54.72\% gap reduction against COPT~10h~\cite{huang2026llm4mip}) and 15.4937 (34.62\% against LLM4MIP numerical 12.0993; 52.76\% against LLM4MIP exact replay 8.3333~\cite{huang2026llm4mip}). All three certificates are replayed from raw MPS files without any solver by two separate exact-arithmetic verifiers (C++20/GMP under fatal ASan/UBSan and pure Python standard-library arithmetic), while the generic rational soundness theory---including end-to-end composed certificate-tree soundness theorems and concrete toy witnesses for both v1 and v2 proof systems---is machine-checked in Lean~4.36.0 (151 theorems, 263 top-level declarations, 867 compiled constants, \texttt{import Init} only, zero \texttt{Classical.choice}, verified across four passes spanning three distinct kernels). All certificates are locally verified; no external MIPLIB submission or acceptance is claimed.
 \end{abstract}
 
 \section{Introduction and Scope}
 \label{sec:intro}
 
-The \texttt{gsvm2rl} family in MIPLIB~2017~\cite{gleixner2021miplib} consists of five mixed-integer linear programming (MILP) formulations of the ramp-loss Support Vector Machine with $\ell_1$-norm regularization, of which two (\texttt{gsvm2rl3} and \texttt{gsvm2rl5}) are solved and three (\texttt{gsvm2rl9}, \texttt{gsvm2rl11}, and \texttt{gsvm2rl12}) remain open. These models derive from the ramp-loss SVM integer programming formulations of Brooks~\cite{brooks2011svm} (quadratic mixed-integer models) and Hess and Brooks~\cite{hess2015svm} ($\ell_1$-norm MILP formulations). Despite moderate dimensions ($n=200$ for \texttt{gsvm2rl9}, $n=500$ for \texttt{gsvm2rl11} and \texttt{gsvm2rl12}), all three open instances resist general-purpose MIP solvers because the big-$M$ constant $M=100$ linking hinge slack $\xi_i \in [0,2]$ and outlier indicator $z_i \in \{0,1\}$ induces a weak continuous LP relaxation: the raw MPS LP optima are 342.65 on \texttt{gsvm2rl9}, 916.37 on \texttt{gsvm2rl11}, and 1.00 on \texttt{gsvm2rl12} (against primal incumbents of 7,438.18, 18,121.64, and 21.90, respectively).
+The \texttt{gsvm2rl} family in MIPLIB~2017~\cite{gleixner2021miplib} consists of five mixed-integer linear programming (MILP) formulations of the ramp-loss Support Vector Machine with $\ell_1$-norm regularization~\cite{brooks2011svm,hess2015svm}, of which two (\texttt{gsvm2rl3} and \texttt{gsvm2rl5}) are solved and three (\texttt{gsvm2rl9}, \texttt{gsvm2rl11}, and \texttt{gsvm2rl12}) remain open in the official MIPLIB~2017 collection. Despite moderate sizes ($n=200$ for \texttt{gsvm2rl9}, $n=500$ for \texttt{gsvm2rl11} and \texttt{gsvm2rl12}), general-purpose MIP solvers struggle because the big-$M$ constant $M=100$ linking hinge slack $\xi_i \in [0,2]$ and outlier indicator $z_i \in \{0,1\}$ produces a weak LP relaxation: the raw MPS LP optima are 342.65 on \texttt{gsvm2rl9}, 916.37 on \texttt{gsvm2rl11}, and 1.00 on \texttt{gsvm2rl12} (against exact primal optima or incumbents of 7,438.18, 18,121.64, and 21.90).
 
-\paragraph{Claim discipline and prior art.}
-Our contribution is strictly scoped to \emph{new independently certified exact-$\Q$ dual bounds on the three open MIPLIB~2017 \texttt{gsvm2rl} instances}, together with a self-contained, solver-free exact verification stack and a pure-\texttt{Init} Lean~4 soundness formalization. We explicitly do \emph{not} claim a new cut family, novelty over prior polyhedral characterizations, or optimality closure. In particular:
-\begin{itemize}
-  \item Santana, Serrano, Schiffer, and Vidal~\cite{santana2025cbc} introduced combinatorial Benders cuts $\sum_{i \in S} z_i \ge 1$ inside branch-and-cut for hard-margin SVM training; the zero-gradient ($A^\top \lambda = 0$) specialization of our aggregation inequalities is the ramp-loss counterpart of that framework, following Codato and Fischetti~\cite{codato2006cbc}.
-  \item Baldomero-Naranjo, Mart\'{\i}nez-Merino, and Rodr\'{\i}guez-Ch\'{\i}a~\cite{baldomero2020bigm} studied big-$M$ tightening for ramp-loss SVM mixed-integer formulations under both $\ell_1$ (MILP) and $\ell_2$ (MIQP) regularization.
-  \item Brooks~\cite{brooks2011svm} introduced mixed-integer formulations for ramp-loss and hard-margin SVMs (quadratic regularization), and Hess and Brooks~\cite{hess2015svm} studied $\ell_1$-norm ramp-loss SVM MILPs. Because the full text of~\cite{brooks2011svm} is paywalled and the full text of~\cite{hess2015svm} sits behind an automated anti-bot challenge that we did not bypass, we do not attribute unverified polyhedral theorems to them and make no novelty claim regarding the inequalities themselves.
-  \item Belotti et al.~\cite{belotti2016indicator} studied indicator-constraint valid inequalities with ramp-loss SVM as a benchmark application.
-  \item Huang, Gao, Ge, Udell, and Ye~\cite{huang2026llm4mip} report numerical dual bounds on all three \texttt{gsvm2rl} instances (together with 10-hour COPT baselines) in their public benchmark catalogue, and their public \texttt{gsvm2rl12} instance summary record quotes an exact rational replay value of $8.3333333330760002$. We cite both their numerical and exact-replay figures explicitly; because the downloadable instance archive omits the referenced proof derivation files, we restrict attribution to these publicly verifiable numerical and evidence-grade records.
-\end{itemize}
+\paragraph{What changed in v2.0.0 and claim discipline.}
+Version~1.0.0 established certified exact-$\Q$ dual bounds for all three open instances via $\ell_1$-gradient row-aggregation cuts and dynamic branch-and-cut over binary indicator disjunctions, reaching 93.36\% gap reduction (17,129.2899) on \texttt{gsvm2rl11}. Version~2.0.0 closes \texttt{gsvm2rl11} to \textbf{100.00\% exact-$\Q$ global optimality (exact gap $0/1$)} by shifting the branching domain from the 500 binary variables $z \in \{0,1\}^{500}$ to the 6-dimensional projected margin space $(Qu, b) \in \R^6$, absorbing the exact rational rank-5 defect $\|A - PQ\|_{\max} \approx 3.16 \times 10^{-13}$ rigorously in $\Q$, and closing the incumbent neighborhood directly against the raw MPS matrix $A$. On \texttt{gsvm2rl9} and \texttt{gsvm2rl12} (numerical rank~10, projected space $\R^{11}$), a bounded $\R^{11}$ box-partition probe did not surpass v1.0.0's exact bounds due to exponential dimensionality scaling, so v2.0.0 preserves v1.0.0's exact-$\Q$ 1-fold branch-and-cut certificates verbatim for those two instances.
 
-\paragraph{AI-assistance disclosure.}
-This study, including algorithm engineering, exact-$\Q$ verifier implementation, Lean~4 formalization, and manuscript drafting, was conducted with substantial AI assistance under direct human direction, oversight, and verification responsibility. All mathematical claims are backed by deterministic, solver-free exact rational certificates and machine-checked proofs in the accompanying release bundle.
+We explicitly acknowledge prior literature: Santana et al.~\cite{santana2025cbc} introduced combinatorial Benders cuts for hard-margin SVM training (extending Codato and Fischetti~\cite{codato2006cbc}); Baldomero-Naranjo et al.~\cite{baldomero2020bigm} studied big-$M$ tightening for ramp-loss SVM; Belotti et al.~\cite{belotti2016indicator} characterized indicator disjunctions; and Huang et al.~\cite{huang2026llm4mip} reported public COPT~10h and LLM4MIP benchmark dual bounds. All certificates in this release are locally verified from unmodified MIPLIB~2017 \texttt{.mps.gz} files; no external MIPLIB submission or acceptance is claimed. Algorithm engineering, exact-$\Q$ verifier implementation, Lean~4 formalization, and documentation were produced with substantial AI assistance under direct human direction and verification responsibility.
 
 \section{Exact Raw-MPS Model and Soundness}
 \label{sec:model}
 
-Direct parsing of the unmodified raw MIPLIB~2017 files \texttt{gsvm2rl9.mps.gz}, \texttt{gsvm2rl11.mps.gz}, and \texttt{gsvm2rl12.mps.gz} (SHA-256 hashes pinned in Table~\ref{tab:pins}) verifies by exact assertion that each instance has $4n+1$ variables $(s, u, b, \xi, z)$ and $3n$ constraints (with zero objective constant, minimization sense, and no \texttt{RANGES}, duplicate rows, or duplicate matrix coordinates):
+Every instance \texttt{gsvm2rl}$k$ ($k \in \{9,11,12\}$) parsed directly in exact $\Q$ from its unmodified MIPLIB~2017 \texttt{.mps.gz} file has the exact canonical form ($M=100$, $c^s_j = 1$, $c^\xi_i > 0$, $c^z_i > 0$, $y_i \in \{-1, +1\}$):
 \begin{align}
-  \min_{s,u,b,\xi,z}\quad & \sum_{j=1}^n c^s_j s_j + \sum_{i=1}^n c^\xi_i \xi_i + \sum_{i=1}^n c^z_i z_i \label{eq:obj} \\
-  \text{s.t.}\quad & \xi_i + M z_i + \sum_{j=1}^n A_{ij} u_j + y_i b \ge 1, \qquad i = 1, \dots, n, \label{eq:row} \\
-  & s_j + u_j \ge 0,\quad -s_j + u_j \le 0, \qquad j = 1, \dots, n, \label{eq:abs} \\
-  & s_j \ge 0,\quad u_j \in \R,\quad b \in \R,\quad \xi_i \in [0,2],\quad z_i \in \{0,1\}, \label{eq:bnds}
+  \min_{s,u,b,\xi,z} \quad & \sum_{j=1}^{n} s_j + \sum_{i=1}^{n} \bigl(c^\xi_i \xi_i + c^z_i z_i\bigr) \label{eq:obj} \\
+  \text{s.t.} \quad & \xi_i + 100 z_i + \sum_{j=1}^{n} A_{ij} u_j + y_i b \ge 1, \qquad i=1,\dots,n, \label{eq:hinge} \\
+  & s_j + u_j \ge 0, \qquad u_j - s_j \le 0, \qquad s_j \ge 0, \qquad j=1,\dots,n, \label{eq:abs} \\
+  & 0 \le \xi_i \le 2, \qquad z_i \in \{0,1\}, \qquad u_j, b \in \R. \label{eq:dom}
 \end{align}
-with verifier-asserted exact parameters $M = 100$, $c^s_j = 1$, $y_i \in \{-1,+1\}$, and strictly positive literal costs $c^\xi_i > 0$, $c^z_i > 0$. In the raw MPS files, $c^z_i$ and $2 c^\xi_i$ agree only up to decimal rounding (756 rows differ across the three files, with maximum deviations of $10^{-12}$ on \texttt{gsvm2rl9}, $4 \times 10^{-13}$ on \texttt{gsvm2rl11}, and $2 \times 10^{-16}$ on \texttt{gsvm2rl12}); both verifiers retain the literal raw rational coefficients $c^\xi_i$ and $c^z_i$ separately, and no dual bound depends on $c^z_i = 2 c^\xi_i$. Across the three instances, $n$ equals $200$, $500$, and $500$; the numerical ranks $\operatorname{rank}_{\mathrm{num}}(A)$ (singular values $> 10^{-9}\sigma_1$) are $10$, $5$, and $10$, whereas the exact rational ranks over $\Q$ of the literal MPS matrices are $12$, $7$, and $16$.
+Crucially, exact inspection of raw \texttt{gsvm2rl11.mps.gz} reveals that $c^z_i - 2 c^\xi_i \in \{-4\times 10^{-13}, 0\}$ (exact minimum $-1/(2.5\times 10^{12})$). Our exact-$\Q$ theory therefore never assumes $c^z_i = 2 c^\xi_i$; it uses the exact raw MPS coefficients $(c^\xi_i, c^z_i)$ throughout. Define the exact margin $m_i := \sum_{j=1}^n A_{ij} u_j + y_i b$ and row ramp cost $\phi_i := c^\xi_i \xi_i + c^z_i z_i$.
 
-\begin{theorem}[1-Fold $\ell_1$-Gradient Aggregation and Strengthening]
-\label{thm:cut}
-Let $\lambda \in \Q^n_{\ge 0}$ satisfy $\sum_{i=1}^n \lambda_i = 1$ and $\sum_{i=1}^n y_i \lambda_i = 0$, and set $g_j = \sum_{i=1}^n \lambda_i A_{ij}$. Then every feasible point $(s, u, b, \xi, z)$ of~\eqref{eq:row}--\eqref{eq:bnds} satisfies
-\begin{equation}
-  \sum_{j=1}^n |g_j|\, s_j + \sum_{i=1}^n \lambda_i \xi_i + \sum_{i=1}^n \min(1, M\lambda_i)\, z_i \ge 1.
-  \label{eq:cut}
-\end{equation}
+\begin{lemma}[Exact Ramp-Loss Decomposition and Domain Bounds]
+\label{lem:ramp}
+For every feasible $(s,u,b,\xi,z)$ of \eqref{eq:obj}--\eqref{eq:dom} and every $i \in \{1,\dots,n\}$:
+\begin{enumerate}
+  \item $m_i \ge -101$, and if $z_i = 0$ then $m_i \ge -1$ (contrapositively, $m_i < -1 \implies z_i = 1$);
+  \item $\phi_i \ge \psi_i(m_i) + c^\xi_i \max(0, -99 - m_i)$, where $\psi_i(m) := \min\!\bigl(c^z_i,\; c^\xi_i \max(0, 1 - m)\bigr)$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+If $z_i = 0$, \eqref{eq:hinge} and $\xi_i \le 2$ give $m_i \ge 1 - \xi_i \ge -1 > -99$, so $\max(0,-99-m_i)=0$ and $\phi_i = c^\xi_i \xi_i \ge c^\xi_i \max(0, 1 - m_i) \ge \psi_i(m_i)$. If $z_i = 1$, \eqref{eq:hinge} and $\xi_i \le 2$ give $\xi_i \ge \max(0, -99 - m_i)$ and $m_i \ge -101$, hence $\phi_i = c^z_i + c^\xi_i \xi_i \ge \psi_i(m_i) + c^\xi_i \max(0, -99 - m_i)$.
+\end{proof}
+
+\subsection{Exact-\texorpdfstring{$\Q$}{Q} Rank-\texorpdfstring{$r$}{r} Residual Absorption and \texorpdfstring{$\R^{r+1}$}{R\textasciicircum(r+1)} Box Partition (v2.0.0)}
+\label{sec:v2math}
+
+Let $P \in \Q^{n \times r}$ and $Q \in \Q^{r \times n}$ be any rational matrices (for \texttt{gsvm2rl11}, $r=5$ at common scale $D = 10^{14}$), and let $E := A - P Q \in \Q^{n \times n}$ with exact residual $\varepsilon := \max_{i,j} |E_{ij}| \in \Q_{\ge 0}$. For any feasible solution, define the projected coordinate vector $v := (w, b) \in \R^{r+1}$ with $w := Q u \in \R^r$ and projected margin $\tilde{m}_i(v) := (P w)_i + y_i b = K_i^\top v$, where $K_i := (P_{i,\cdot}, y_i) \in \Q^{r+1}$.
+
+\begin{theorem}[Exact $\ell_1$-Norm-Bounded Rank-Residual Absorption]
+\label{thm:residual}
+Let $T \in \Q_{\ge 0}$ and $\delta \in \Q_{\ge 0}$ satisfy $\varepsilon T \le \delta$. For every feasible $(s,u,b,\xi,z)$ of \eqref{eq:obj}--\eqref{eq:dom} with objective $\mathrm{obj} \le T$:
+\[
+  \|u\|_1 \le \sum_{j=1}^n s_j \le \mathrm{obj} \le T
+  \quad\Longrightarrow\quad
+  \tilde{m}_i(v) - \delta \le m_i \le \tilde{m}_i(v) + \delta \qquad \forall i \in \{1,\dots,n\}.
+\]
 \end{theorem}
 
 \begin{proof}
-All summands on the left-hand side of~\eqref{eq:cut} are nonnegative. If there exists $i_0$ with $z_{i_0} = 1$ and $M\lambda_{i_0} \ge 1$, then $\min(1, M\lambda_{i_0}) z_{i_0} = 1$ and~\eqref{eq:cut} holds immediately. Otherwise, for every $i$ with $z_i = 1$ we have $M\lambda_i < 1$, so $\min(1, M\lambda_i) z_i = M\lambda_i z_i$ for all $i \in \{1,\dots,n\}$. Aggregating~\eqref{eq:row} with weights $\lambda_i \ge 0$ eliminates $b$ since $\sum_i \lambda_i y_i = 0$, and~\eqref{eq:abs} yields $\sum_j g_j u_j \le \sum_j |g_j| s_j$, giving~\eqref{eq:cut} since $\sum_i \lambda_i = 1$.
+Since $c^\xi_i, c^z_i, \xi_i, z_i \ge 0$ and $s_j \ge |u_j|$, we have $\|u\|_1 \le \sum_j s_j \le \mathrm{obj} \le T$. Hence $|m_i - \tilde{m}_i(v)| = |(E u)_i| \le \sum_j |E_{ij}| |u_j| \le \varepsilon \|u\|_1 \le \varepsilon T \le \delta$.
 \end{proof}
 
-Theorem~\ref{thm:cut} requires no rank assumption on $A$, holds even when $M=100$ is binding, and is verified in exact $\Q$ directly from the literal rational MPS decimals $A_{ij}$.
+On \texttt{gsvm2rl11}, our exact $D=10^{14}$ rational factorization yields $\varepsilon = 3158459156426389 / 10^{28} \approx 3.1585 \times 10^{-13}$, so $\varepsilon \cdot \mathrm{OPT}^* \approx 5.72365 \times 10^{-9} < \delta := 3 / (5\times 10^8) = 6 \times 10^{-9}$. By Theorem~\ref{thm:residual} and Lemma~\ref{lem:ramp}, every feasible point with $\mathrm{obj} \le T$ satisfies $K_i^\top v = \tilde{m}_i(v) \ge -101 - \delta$ for all $i$. Six coordinate pairs (twelve signed exact-$\Q$ root dual vectors $\nu^{(c,s)} \in \Q_{\ge 0}^n$, $c \in \{0,\dots,r\}$, $s \in \{+1,-1\}$) satisfying $\sum_i \nu^{(c,s)}_i K_i = s e_c$ certify an exact rational root box $B_0 = [lo^{(0)}, hi^{(0)}] \subset \R^{r+1}$ containing $v$.
 
-\begin{proposition}[Complete Binary Partition Tree Weak Duality over $\R$]
-\label{prop:tree}
-Let $\mathcal{T}$ be a finite binary tree rooted at $0$ where every internal node splits $\{0,1\}^n$ by one of four disjunctions (with $S \subseteq \{1,\dots,n\}$ and $k \in \Z$):
+On any sub-box $B = [lo, hi] \subseteq B_0$, exact interval arithmetic yields $\tilde{L}_i(B) \le \tilde{m}_i(v) \le \tilde{U}_i(B)$, hence exact true-margin bounds $L_i := \max(-101, \tilde{L}_i(B) - \delta) \le m_i \le \tilde{U}_i(B) + \delta =: U_i$. Each leaf of the complete binary box-partition tree closes $B$ via one of three exact rules:
 \begin{enumerate}
-  \item \emph{Single variable} (\texttt{var} $i$): $z_i = 0 \;\lor\; z_i = 1$.
-  \item \emph{Zero-set} (\texttt{set0} $S$): $(\forall i \in S,\, z_i = 0) \;\lor\; \sum_{i \in S} z_i \ge 1$.
-  \item \emph{One-set} (\texttt{set1} $S$): $\sum_{i \in S} z_i \le |S|-1 \;\lor\; (\forall i \in S,\, z_i = 1)$.
-  \item \emph{Cardinality split} (\texttt{setk} $S, k$ with $k \in \Z$): $\sum_{i \in S} z_i \le k \;\lor\; \sum_{i \in S} z_i \ge k+1$.
+  \item \textbf{Domain Infeasibility (\texttt{I}):} $\tilde{U}_i(B) + \delta < -101$ for some $i$, contradicting Lemma~\ref{lem:ramp}.
+  \item \textbf{Zero-Division Convex-Envelope Dual (\texttt{E}):} On $[L_i, U_i]$, $\psi_i$ is concave on $(-\infty, 1]$ and zero on $[1,\infty)$, yielding exact zero-division rational affine minorants $\psi_i(m_i) \ge a_i - \lambda_i m_i$ ($\lambda_i \ge 0$) verified purely by integer cross-multiplication:
+  \begin{itemize}
+    \item \emph{Zero} ($L_i \ge 1$ or omitted): $a_i = 0$, $\lambda_i = 0$;
+    \item \emph{Full} ($c^\xi_i(1 - U_i) \ge c^z_i$): $a_i = c^z_i$, $\lambda_i = 0$;
+    \item \emph{Hinge} ($c^\xi_i(1 - L_i) \le c^z_i$, $L_i < 1$): $a_i = \lambda_i$, $0 \le \lambda_i \le c^\xi_i$;
+    \item \emph{Chord-1} ($c^\xi_i(1 - L_i) > c^z_i$, $U_i \ge 1$): $a_i = \lambda_i$, $\lambda_i \ge 0$, $\lambda_i(1 - L_i) \le c^z_i$;
+    \item \emph{Chord-2} ($c^\xi_i(1 - L_i) > c^z_i > c^\xi_i(1 - U_i)$, $U_i < 1$): $a_i = c^\xi_i(1 - U_i) + \lambda_i U_i$, $\lambda_i \ge 0$, $\lambda_i(U_i - L_i) \le c^z_i - c^\xi_i(1 - U_i)$.
+  \end{itemize}
+  Combining each row's affine minorant with excess hinge $\eta_i(-99 - m_i)$ ($0 \le \eta_i \le c^\xi_i$), domain multiplier $\mu_i(-101 - m_i)$ ($\mu_i \ge 0$), the residual upper bound $m_i \le K_i^\top v + \delta$ with combined slope $\rho_i := \lambda_i + \eta_i + \mu_i \ge 0$, and the exact gauge $\gamma g^\top w \le \sum_j s_j$ ($\gamma \in [0,1]$, $|(g^\top Q)_j| \le 1$) defines the exact affine intercept $C_B := \sum_{i=1}^n \bigl(a_i - 99 \eta_i - 101 \mu_i - \delta \rho_i\bigr)$ and linear vector $q := \sum_{i=1}^n \rho_i K_i - \gamma (g, 0) \in \Q^{r+1}$, yielding the aggregate lower bound (matched identically in \texttt{verify/\allowbreak verify\_\allowbreak gmp.cpp}, \texttt{verify/\allowbreak verify\_\allowbreak py.py}, and Lean's \texttt{v2\_\allowbreak env\_\allowbreak leaf\_\allowbreak sound}):
+  \[
+    \mathrm{obj} \;\ge\; C_B - q^\top v \;\ge\; C_B - \sum_{k=0}^{r} \max(q_k lo_k, q_k hi_k) \;\ge\; T.
+  \]
+  \item \textbf{Exact Raw-MPS Incumbent-Cell Closure (\texttt{C}):}
 \end{enumerate}
-Suppose at every leaf $\ell$ (with root-to-leaf fixed sets $F_0, F_1 \subseteq \{1,\dots,n\}$ and linear branch inequalities $\sigma_r \sum_{i \in S_r} z_i \ge \beta_r$), nonnegative rational multipliers $m_c \ge 0$ on valid cuts~\eqref{eq:cut} and $m_r \ge 0$ on branch rows produce aggregated coefficients $(r^s, r^\xi, r^z)$ and right-hand side $\tau = \sum_c m_c + \sum_r m_r \beta_r$. Setting $\kappa = \max\!\big(1,\, \max_j r^s_j / c^s_j\big) \ge 1$, the exact rational number
-\begin{equation}
-  L_\ell \;=\; \frac{\tau}{\kappa} + \sum_{i=1}^n 2 \min\!\Big(0, c^\xi_i - \frac{r^\xi_i}{\kappa}\Big)
-  + \sum_{i \in F_1} \Big(c^z_i - \frac{r^z_i}{\kappa}\Big)
-  + \sum_{i \notin F_0 \cup F_1} \min\!\Big(0, c^z_i - \frac{r^z_i}{\kappa}\Big)
-  \label{eq:leaf}
-\end{equation}
-is a valid lower bound on~\eqref{eq:obj} over leaf $\ell$, and $L = \min_{\ell \in \mathcal{T}} L_\ell$ is a valid global lower bound for~\eqref{eq:obj}--\eqref{eq:bnds} over $\R$ (and $\Q$).
-\end{proposition}
+
+\begin{theorem}[Exact Raw-MPS Incumbent-Cell Closure]
+\label{thm:incumbent}
+Let $Z_1 \subseteq \{1,\dots,n\}$ and $\alpha \in \Q^n$ satisfy $0 \le \alpha_i \le c^\xi_i$, $|\sum_i \alpha_i A_{ij}| \le 1$ for all $j$, and $\sum_i \alpha_i y_i = 0$. On any box $B$ such that $\tilde{U}_i(B) + \delta < -1$ for all $i \in Z_1$ and $\alpha_i(1 - (\tilde{L}_i(B) - \delta)) \le c^z_i$ for all $i \notin Z_1$, every feasible $(s,u,b,\xi,z)$ with $\mathrm{obj} \le T$ and $v \in B$ satisfies
+\[
+  \mathrm{obj}(s,u,b,\xi,z) \;\ge\; \sum_{i \notin Z_1} \alpha_i + \sum_{i \in Z_1} \bigl(c^z_i - 99 \alpha_i\bigr).
+\]
+\end{theorem}
 
 \begin{proof}
-Each of the four disjunctions partitions $\{0,1\}^n$ (for \texttt{setk} with $k \in \Z$, the integer $\sum_{i \in S} z_i$ satisfies either $\le k$ or $\ge k+1$), so by induction along $\mathcal{T}$ every feasible point $(s, u, b, \xi, z)$ of~\eqref{eq:row}--\eqref{eq:bnds} over $\R$ satisfies the path conditions $(F_0, F_1, \{(\sigma_r, S_r, \beta_r)\})$ of at least one leaf $\ell \in \mathcal{T}$. At that leaf, Theorem~\ref{thm:cut} and the path inequalities hold over $\R$; summing them with nonnegative weights $m_c, m_r \ge 0$ yields $(r^s)^\top s + (r^\xi)^\top \xi + (r^z)^\top z \ge \tau$. Because $c^s_j > 0$ and $\kappa \ge \max(1, \max_j r^s_j / c^s_j) > 0$, dividing by $\kappa$ gives $c^s_j - r^s_j/\kappa \ge 0$ for every $j$. Subtracting $\kappa^{-1}\big((r^s)^\top s + (r^\xi)^\top \xi + (r^z)^\top z - \tau\big) \ge 0$ from~\eqref{eq:obj} yields
-\[
-  (c^s)^\top s + (c^\xi)^\top \xi + (c^z)^\top z \;\ge\;
-  \frac{\tau}{\kappa}
-  + \sum_{j=1}^n \Big(c^s_j - \frac{r^s_j}{\kappa}\Big) s_j
-  + \sum_{i=1}^n \Big(c^\xi_i - \frac{r^\xi_i}{\kappa}\Big) \xi_i
-  + \sum_{i=1}^n \Big(c^z_i - \frac{r^z_i}{\kappa}\Big) z_i.
-\]
-Minimizing each real coordinate over $s_j \ge 0$ (dropping the nonnegative $s_j$ terms), $\xi_i \in [0,2]$, $z_i = 0$ ($i \in F_0$), $z_i = 1$ ($i \in F_1$), and $z_i \in \{0,1\}$ ($i \notin F_0 \cup F_1$) yields~\eqref{eq:leaf} directly over $\R$, so~\eqref{eq:obj} is at least $\min_{\ell \in \mathcal{T}} L_\ell$.
+For $i \in Z_1$, $m_i \le \tilde{U}_i(B) + \delta < -1$ forces $z_i = 1$ by Lemma~\ref{lem:ramp}, so $\phi_i \ge c^z_i + \alpha_i(-99 - m_i)$. For $i \notin Z_1$, if $z_i = 0$ then $\phi_i \ge \alpha_i \xi_i \ge \alpha_i(1 - m_i)$; if $z_i = 1$ then $\phi_i \ge c^z_i \ge \alpha_i(1 - (\tilde{L}_i(B) - \delta)) \ge \alpha_i(1 - m_i)$. Summing over $i$ and adding $\sum_j s_j \ge \sum_j (\sum_i \alpha_i A_{ij}) u_j$ cancels all $A_{ij} u_j$ and $y_i b$ terms identically in $\Q$.
 \end{proof}
 
-\paragraph{Exact scope of the Lean~4.36.0 formalization.}
-In \texttt{lean/Gsvm2rl.lean} (77 theorems across 136 top-level declarations and 506 compiled module constants, pure \texttt{import Init}, \texttt{autoImplicit = false}, axioms strictly within $\{\texttt{propext}, \texttt{Quot.sound}\}$ across all 506 compiled constants), we machine-check the complete generic rational proof chain: exact rational arithmetic and reciprocal scaling (\texttt{Q.inv}), Theorem~\ref{thm:cut} (\texttt{one\_\allowbreak fold\_\allowbreak cut\_\allowbreak sound}), completeness of all four disjunctions (\texttt{branch\_\allowbreak disjunction\_\allowbreak complete}) and their branch-row inequalities (\texttt{disj\_\allowbreak branch\_\allowbreak row\_\allowbreak sat\_*}), explicit derivation of the aggregated leaf inequality from nonnegative cut and branch-row multipliers (\texttt{agg\_\allowbreak cuts\_\allowbreak and\_\allowbreak branch\_\allowbreak rows\_\allowbreak sound}), explicit $\kappa$-scaling weak duality (\texttt{leaf\_\allowbreak weak\_\allowbreak duality\_\allowbreak scaled}, \texttt{leaf\_\allowbreak cert\_\allowbreak sound}), the bridge from certified leaves to \texttt{TreeValid} and global tree induction (\texttt{leaf\_\allowbreak cert\_\allowbreak to\_\allowbreak tree\_\allowbreak valid}, \texttt{cert\_\allowbreak tree\_\allowbreak global\_\allowbreak bound}, and \texttt{partition\_\allowbreak tree\_\allowbreak global\_\allowbreak bound}), a concrete 1-split branching witness with non-empty leaves and non-trivial $\kappa = 2 > 1$ scaling (\texttt{toy\_\allowbreak tree\_\allowbreak valid}, \texttt{toy\_\allowbreak tree\_\allowbreak global\_\allowbreak bound}), and a negative unbalanced-cut refutation. Two boundaries lie outside Lean: (i) the Lean model quantifies over rational-valued continuous variables $(s,u,b,\xi) \in \Q$, whose validity over $\R$ in~\eqref{eq:bnds} is established directly by the proofs of Theorem~\ref{thm:cut} and Proposition~\ref{prop:tree} above; and (ii) concrete MPS parsing and numerical replay of the three MIPLIB instances (all 4,825 leaves and 8,054 cuts) are performed by our two independent solver-free exact-$\Q$ verifiers rather than instantiated inside Lean.
+At \texttt{gsvm2rl11}'s exact optimal vertex ($|Z_1|=95$, 5 active $u_j$ columns, 6 tight margin rows $m_{89}=m_{93}=m_{235}=m_{312}=m_{450}=1$, $m_{460}=-99$), every margin is separated from $-1$ by at least $0.333$, so Theorem~\ref{thm:incumbent} closes an entire $\ell_\infty$ neighborhood of radius $> 0.107$ around $v^*$ with zero gap against the raw MPS matrix $A$. Finally, for any feasible point, either $\mathrm{obj} \ge T$ directly or $\mathrm{obj} \le T \implies v \in B_0 \implies$ box-tree induction yields $\mathrm{obj} \ge T$. Combined with the exact primal witness achieving $\mathrm{obj} = T$, this certifies $\mathrm{OPT}^* = T$ with exact gap $0/1$.
 
-\section{Dynamic Branch-and-Cut Algorithm}
-\label{sec:algo}
+\subsection{Preserved 1-Fold Branch-and-Cut Proof System for \texttt{gsvm2rl9} and \texttt{gsvm2rl12}}
+\label{sec:v1math}
 
-To tighten the dual bound while keeping the final exact-$\Q$ certificate compact for rapid solver-free replay, we combine four ingredients inside a four-worker best-first branch-and-cut driver (HiGHS~1.16.1, capped at \texttt{OMP\_NUM\_THREADS=4}):
-\begin{enumerate}
-  \item \textbf{Sparse near-zero-gradient seeding and $\ell_1$-gradient DC-LP separation.} We first generate sparse near-zero-gradient ($A^\top \lambda \approx 0$) aggregation cuts via a low-rank numerical SVD projection $B_r^\top \lambda = 0$ and combine them with difference-of-convex (DC-LP) $\ell_1$-gradient cuts targeting the concave supergradient of $\min(1, 100\lambda_i)$. In the floating search LP, when $\max_j |g_j| < 10^{-6}$ the entire $s$-gradient block is omitted (reducing per-row nonzeros on the released near-zero-gradient cuts by $9.3\times$ on \texttt{gsvm2rl9}, $36.7\times$ on \texttt{gsvm2rl11}, and $21.8\times$ on \texttt{gsvm2rl12} relative to retaining all $n$ dense $s$-entries), and otherwise entries with $|g_j| \le 10^{-11}$ are dropped. Every rationalized cut satisfies $\sum_i \lambda_i = 1$ and $y^\top \lambda = 0$ identically in $\Q$, and exact certification always recomputes the full literal rational vector $g = A^\top \lambda \in \Q^n$ with zero dropping.
-  \item \textbf{Heuristic restricted Farkas separation.} Whenever a node LP yields an integer or near-integer vector $z$, we solve a heuristic Farkas LP restricted to $Z_0 = \{i : z_i \le 10^{-3}\}$. Because $M=100$ is finite, excluded rows with $z_i = 1$ can still be binding, so restricting to $Z_0$ does \emph{not} guarantee separation of every infeasible binary point; it is used solely as a fast search heuristic, and certificate validity never depends on separator completeness.
-  \item \textbf{Reliability branching with set disjunctions.} Candidate selection combines pseudocost-guided strong branching on single variables with \texttt{set0} and \texttt{set1} disjunctions formed from fractional indicator values ($z_i$) and \texttt{setk} cardinality disjunctions formed from high-dual active cut supports.
-  \item \textbf{Exact-$\Q$ evaluation of rationalized leaf duals.} After tree expansion, each leaf LP is solved with the complete accumulated cut pool, dual multipliers are rationalized to $\Q_{\ge 0}$, and~\eqref{eq:leaf} is evaluated in exact GMP rational arithmetic. Rationalization plus $\kappa$-scaling (together with restoring omitted search-LP gradient residuals) incurs an explicitly measured loss below the floating-point leaf LP minimum ($\approx 0.098$ on \texttt{gsvm2rl9}: float $5,378.3307$ vs.\ exact-$\Q$ floor $5,378.2329$; $\approx 2.92$ on \texttt{gsvm2rl11}: float $17,132.2098$ vs.\ exact-$\Q$ floor $17,129.2899$; $\approx 2.1 \times 10^{-8} < 10^{-6}$ on \texttt{gsvm2rl12}: float $15.493768$ vs.\ exact-$\Q$ 6-decimal floor $15.493767$).
-\end{enumerate}
+For the rank-10 instances \texttt{gsvm2rl9} and \texttt{gsvm2rl12}, v2.0.0 retains v1.0.0's exact-$\Q$ 1-fold $\ell_1$-gradient aggregation cuts $\sum_i \lambda_i \xi_i + \sum_i \min(1, 100 \lambda_i) z_i + \sum_j |g_j| s_j \ge 1$ (with $\lambda \ge 0$, $\sum_i \lambda_i = 1$, $y^\top \lambda = 0$, $g = A^\top \lambda$) over complete binary trees of \texttt{var}, \texttt{set0}, \texttt{set1}, and \texttt{setk} disjunctions with explicit $\kappa$-scaled leaf weak duality ($\kappa = \max(1, \max_j r^s_j)$). Both Verifiers~A/SA and~B verify \texttt{GSVM2RL\_CERT\_V1} and \texttt{GSVM2RL\_BOX\_CERT\_V2} certificates seamlessly.
 
 \section{Main Certified Results, Baselines, and Solution Audit}
 \label{sec:results}
 
-Table~\ref{tab:main} summarizes our final certified exact-$\Q$ dual bounds against the strongest public benchmarks~\cite{huang2026llm4mip} and against reproducible HiGHS~1.16.1 reference baselines produced by \texttt{scripts/\allowbreak run\_\allowbreak baselines.py} and recorded in \texttt{data/\allowbreak baselines.tsv} on the same Apple M4 Max host under the same thread cap (\texttt{OMP\_\allowbreak NUM\_\allowbreak THREADS=4}, \emph{not} time-matched). In \texttt{scripts/\allowbreak run\_\allowbreak baselines.py}, the projected near-zero-gradient ($B_r^\top \lambda = 0$) baseline retains the small numerical residual gradient coefficients $|A^\top \lambda|$ on $s$ (up to $\approx 10^{-7}$) in the master LP and enforces the \emph{full} generated cut pool (all 3,325 / 4,968 / 5,357 rows, zero deleted cuts, verified 0 full-pool violations on every returned static incumbent in \texttt{data/\allowbreak baselines.tsv}); both the default time-capped mode (120\,s separation + 180\,s HiGHS MIP time limit) and a deterministic cut-count replay mode (\texttt{--deterministic-cuts}) are provided.
-
-\paragraph{Complete search runtime and warm-start provenance.}
-Final-run wall-clock times are distinct from cumulative experimental compute, and exact-$\Q$ certificate soundness is independent of search history:
-\begin{itemize}
-  \item \texttt{gsvm2rl9}: final fresh-tree run took \textbf{1,286.6\,s} (4 workers: 1,081.0\,s search + 205.6\,s dual extraction and exact-$\Q$ certification). The tree started fresh at the root, with its initial cut pool seeded from an earlier 1,173-leaf predecessor certificate (903.8\,s search + 611.5\,s certification, 1,056 used cuts), saved root-cut pools, and fresh sparse $g \approx 0$ seeding (retaining at least 47 predecessor-certificate cuts absent from the saved root pool).
-  \item \texttt{gsvm2rl11}: final fresh-tree run took \textbf{1,688.7\,s} (4 workers: 1,307.6\,s search + 381.1\,s dual extraction and exact-$\Q$ certification). The tree started fresh at the root, with its initial cut pool seeded from an earlier 240-leaf predecessor certificate (1,200.1\,s search + 321.0\,s certification, 1,137 used cuts), saved root-cut pools, and fresh sparse $g \approx 0$ seeding (retaining at least 24 predecessor-certificate cuts absent from the saved root pool).
-  \item \texttt{gsvm2rl12}: final refinement run took \textbf{1,654.2\,s} (4 workers: 1,334.8\,s search + 319.4\,s dual extraction and exact-$\Q$ certification), \emph{warm-started} from two separate predecessor runs plus saved root-cut pools: (i)~a \textbf{93-leaf} predecessor run (\textbf{1,205.2\,s} search + \textbf{281.4\,s} certification, exact bound 15.2928, 2,068 used cuts), whose 92 internal splits were resumed unchanged (1,933 cuts retained in the final certificate); and (ii)~a separate \textbf{793-leaf} predecessor run (\textbf{1,804.0\,s} total, exact bound 15.2795, 1,837 used cuts), supplying 1,035 additional unique cuts merged into the initial pool (458 retained in the final certificate).
-\end{itemize}
-By contrast, the reference baselines in Table~\ref{tab:main} received cold 300\,s (raw MIP) and 120\,s + 180\,s (projected near-zero-gradient separation + full-pool static MIP) HiGHS time limits; enforcing all 3,325 / 4,968 / 5,357 generated cuts (zero deleted rows) reached \texttt{kTimeLimit} on all three instances (wall times 217.6\,s / 360.1\,s / 360.4\,s, with 0 full-pool cut violations).
+Table~\ref{tab:main} summarizes the certified exact-$\Q$ bounds, exact primal witnesses, public literature references (Huang et al.~\cite{huang2026llm4mip}), and local HiGHS~1.16.1 baselines (\texttt{OMP\_NUM\_THREADS=4}, recorded in \texttt{data/baselines.tsv}). All displayed certified lower bounds are strictly outward-floored to four decimal places ($\le$ exact rational); certified exact primal upper bounds are strictly outward-ceiled ($\ge$ exact rational). On \texttt{gsvm2rl11}, the exact global optimum is
+{\small\[
+  \mathrm{OPT}^*(\texttt{gsvm2rl11}) = \frac{14863966873139339261656974114196616954416879777191}{820233075465784378846210901881225000000000000} \approx 18{,}121.63800478122,
+\]}
+with exact-$\Q$ floor $18,121.6380$, exact primal-dual gap $0/1$, and 100.00\% gap reduction over COPT~10h. On \texttt{gsvm2rl9}, the exact-$\Q$ floor is $5,378.2329$ (54.72\% gap reduction). On \texttt{gsvm2rl12}, the exact-$\Q$ 6-decimal floor is $15.493767$ (4-decimal floor $15.4937$, 34.62\% against LLM4MIP numerical 12.0993 and 52.76\% against LLM4MIP exact replay 8.3333).
 
 \begin{table}[htbp]
 \centering
-\caption{Certified exact-$\Q$ dual bounds on the three open MIPLIB~2017 \texttt{gsvm2rl} instances, compared against public records~\cite{huang2026llm4mip} and reproducible HiGHS~1.16.1 baselines (\texttt{scripts/\allowbreak run\_\allowbreak baselines.py}, \texttt{data/\allowbreak baselines.tsv}; same 4-thread cap, not time-matched). Displayed exact-$\Q$ lower bounds are strictly floored to four decimals ($\le$ exact rational); the raw MIPLIB primal row is rounded to nearest (four decimals), whereas exact-$\Q$ repaired primal upper bounds are strictly outward-ceiled ($\ge$ exact witness). COPT~10h figures (36,000\,s on \texttt{rl9}/\texttt{rl11}; 26,992.4\,s on \texttt{rl12}) and both LLM4MIP \texttt{gsvm2rl12} figures (numerical 12.0993 and LLM4MIP's own exact rational replay 8.3333) are from~\cite{huang2026llm4mip}.}
-\label{tab:main}
 \footnotesize
+\caption{Certified exact-$\Q$ results vs.\ public references and local HiGHS~1.16.1 baselines (\texttt{OMP\_\allowbreak NUM\_\allowbreak THREADS=4}, not time-matched). Displayed lower bounds are strictly floored and certified primal UBs are strictly ceiled. On \texttt{gsvm2rl11}, the v2.0.0 box-partition certificate closes the exact primal-dual gap to $0/1$ (100.00\% gap reduction).}
+\label{tab:main}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
-Method / Source (Grade) & \texttt{gsvm2rl9} & \texttt{gsvm2rl11} & \texttt{gsvm2rl12} \\
+Metric / Method & \texttt{gsvm2rl9} ($n=200$) & \texttt{gsvm2rl11} ($n=500$) & \texttt{gsvm2rl12} ($n=500$) \\
 \midrule
-MIPLIB~2017 Best Primal UB (raw) & 7,438.1810 & 18,121.6376 & 21.9039 \\
-Exact-$\Q$ Repaired Primal UB (ceiled) & 7,438.1812 & 18,121.6381 & 21.9039 \\
+MIPLIB 2017 Best Primal UB (raw) & 7,438.1810 & 18,121.6376 & 21.9039 \\
+Certified Exact-$\Q$ Primal UB (ceiled) & 7,438.1812 & 18,121.6381 & 21.9039 \\
 \midrule
 Raw LP Relaxation (HiGHS, 4t, Float LP) & 342.65 & 916.37 & 1.00 \\
 Raw HiGHS 300s cap, 4t (Float MIP) & 1,709.18 & 4,366.95 & 1.5358 \\
-Projected Near-Zero-Grad Root LP (120s cap, 4t, Float LP) & 4,480.53 & 16,161.73 & 10.8461 \\
-Projected Near-Zero-Grad Full-Pool Static MIP (180s lim., 4t) & 4,944.96 & 16,634.85 & 11.3091 \\
-COPT 10h Public~\cite{huang2026llm4mip} (Float MIP) & 2,889.26 & 3,169.44 & 3.1119 \\
-LLM4MIP Own Exact Replay~\cite{huang2026llm4mip} ($\Q$) & --- & --- & 8.3333 \\
-LLM4MIP Best Reported Numerical~\cite{huang2026llm4mip} (Float) & 2,289.66 & 2,096.76 & 12.0993 \\
+Projected Near-Zero-Grad Root LP & 4,480.53 & 16,161.73 & 10.8461 \\
+Projected Near-Zero-Grad Full-Pool Static MIP & 4,944.96 & 16,634.85 & 11.3091 \\
+COPT 10h Public~\cite{huang2026llm4mip} & 2,889.26 & 3,169.44 & 3.1119 \\
+LLM4MIP Own Exact Replay~\cite{huang2026llm4mip} & --- & --- & 8.3333 \\
+LLM4MIP Best Reported Numerical~\cite{huang2026llm4mip} & 2,289.66 & 2,096.76 & 12.0993 \\
 \midrule
-\textbf{This Work: Certified Exact-$\Q$ Bound} & \textbf{5,378.2329} & \textbf{17,129.2899} & \textbf{15.4937} \\
-Certificate Leaves / Cuts Used & 2,563 / 2,240 & 1,921 / 2,500 & 341 / 3,314 \\
-Gap Red.\ vs.\ Best Public (COPT / LLM4MIP num) & 54.72\% & 93.36\% & 34.62\% \\
-Gap Red.\ vs.\ Best Exact (LLM4MIP exact) & --- & --- & 52.76\% \\
-Remaining Gap (of Exact Primal UB) & 27.69\% & 5.48\% & 29.26\% \\
+\textbf{This Work: Certified Exact-$\Q$ Bound} & \textbf{5,378.2329} & \textbf{18,121.6380} & \textbf{15.4937} \\
+Certificate Leaves / Cuts Used & 2,563 / 2,240 & 114,984 / 0 & 341 / 3,314 \\
+Gap Red.\ vs.\ Best Public & \textbf{54.72\%} & \textbf{100.00\%} & \textbf{34.62\%} \\
+Gap Red.\ vs.\ Best Exact & --- & --- & \textbf{52.76\%} \\
+Remaining Gap (of Exact Primal UB) & 27.69\% & \textbf{0.00\%} & 29.26\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Cut-gradient composition and comparison against static near-zero-gradient baselines.}
-Because the final runs and static near-zero-gradient baselines differ in compute budget, warm starting, dynamic separation, branching disjunctions, and cut composition, Table~\ref{tab:main} does \emph{not} isolate the $\ell_1$-gradient term as a single experimental factor:
+\paragraph{Search provenance (not time-matched; generator outside verification archive).}
+All certificate-generation runs used at most 4 threads on the same Apple M4 Max host; the discovery and box-search generator code is external to this self-contained verification archive, so the generation timings below are search-provenance reports rather than reproduced by \texttt{./verify\_all.sh}:
 \begin{itemize}
-  \item On \texttt{gsvm2rl12} (numerical rank $10$, where regularization cost $c^s=1$ dominates $c^z \approx 0.2$), $2,687 / 3,314$ cuts in the final certificate have $\max_j |g_j| \ge 10^{-6}$ (only $627$ have $\max_j |g_j| < 10^{-6}$). The projected near-zero-gradient baseline achieves root LP 10.8461 and full-pool static MIP dual bound 11.3091, with verified full-pool feasible static incumbent 12.6792 (0 violations across all 5,357 generated cuts; an incumbent of that generated full static pool at the time limit, not a global ceiling over all zero-gradient cuts). Adding $\ell_1$-gradient cuts lifts the final-pool root LP alone to $14.5652$, and our certified exact-$\Q$ bound 15.4937 surpasses that full-pool static incumbent by $+2.81$.
-  \item On \texttt{gsvm2rl11} (numerical rank $5$) and \texttt{gsvm2rl9} (numerical rank $10$), most certificate cuts are near-zero-gradient ($2,295 / 2,500$ on \texttt{gsvm2rl11} and $2,034 / 2,240$ on \texttt{gsvm2rl9} have $\max_j |g_j| < 10^{-6}$). On \texttt{gsvm2rl11}, our certified bound 17,129.2899 exceeds both the full-pool static MIP dual bound 16,634.85 and full-pool incumbent 16,937.87 (4,968 enforced cuts, 0 violations); on \texttt{gsvm2rl9}, our certified bound 5,378.2329 improves on the full-pool static MIP dual bound 4,944.96 while remaining below that time-limited full-pool incumbent 5,551.95 (3,325 enforced cuts, 0 violations). On both instances, the gains reflect the combined effect of dynamic separation, cardinality branching, cut seeding, additional search time, and the remaining $\ell_1$-gradient cuts ($205$ and $206$ cuts, respectively).
+  \item \texttt{gsvm2rl11} (v2.0.0 exact closure): exact factorization, root-box duals, and optimal 6$\times$6 rational vertex solved in $0.95\,\text{s}$; full 4-thread $\R^6$ box-partition search with inline exact-GMP certification of all 114,984 leaves (114,264 convex-envelope, 14 raw-MPS incumbent-closure, 706 domain-infeasibility, 0 retries) completed in $11.8\,\text{s}$ (17.83\,MiB compressed certificate).
+  \item \texttt{gsvm2rl9} (v1.0.0 certificate preserved): fresh-tree branch-and-cut run took 1,286.6\,s (2,563 leaves, 2,240 cuts; using the threshold $\|g\|_\infty < 10^{-6}$, $2,034 / 2,240$ are near-zero-gradient cuts and $206$ have $\|g\|_\infty \ge 10^{-6}$; seeded from an earlier 1,173-leaf run).
+  \item \texttt{gsvm2rl12} (v1.0.0 certificate preserved): refinement run took 1,654.2\,s (341 leaves, 3,314 cuts; using the same threshold $\|g\|_\infty < 10^{-6}$, $627$ are near-zero-gradient cuts and $2,687 / 3,314$ have $\|g\|_\infty \ge 10^{-6}$; full-pool static MIP dual bound 11.3091 with incumbent 12.6792 in 360.4\,s, vs.\ 217.6\,s on \texttt{gsvm2rl9} and 360.1\,s on \texttt{gsvm2rl11}).
 \end{itemize}
 
-\paragraph{Complete exact-$\Q$ audit of all five official MIPLIB~2017 solutions.}
-Every published MIPLIB~2017 solution across the three instances (five \texttt{.sol.gz} files, pinned in \texttt{data/miplib\_pins.tsv}) was audited in exact $\Q$ directly against all $3n$ raw MPS rows (both hinge rows~\eqref{eq:row} and absolute-value linking rows~\eqref{eq:abs}) and variable bounds~\eqref{eq:bnds} (Table~\ref{tab:solutions} and \texttt{data/solutions.tsv}); both verifiers compute all residuals in exact $\Q$ internally and export exact rational numerator/denominator pairs alongside rounded scientific display. All 8,054 certificate cuts satisfy $\text{LHS} \ge 1.000000000$ in exact $\Q$ on every official solution evaluated at $(s^{\mathrm{test}}, \xi^{\mathrm{raw}}, z^{\mathrm{snap}})$ with binary-snapped $z^{\mathrm{snap}} \in \{0,1\}^n$ and nonnegativity-clipped $s^{\mathrm{test}}_j = \max(0, s^{\mathrm{raw}}_j)$ (only \texttt{gsvm2rl12\_sol1.sol.gz} has a negative raw coordinate, $s_{225} = -9.948 \times 10^{-33}$, and literal unclipped $s^{\mathrm{raw}}$ also satisfies every cut). On \texttt{gsvm2rl11\_sol2.sol.gz}, snapping the two fractional indicators ($z_{216} \approx 0.999999287$, $z_{225} \approx 0.999999191$, max integrality violation $\approx 8.094 \times 10^{-7} \le 8.10 \times 10^{-7}$) accounts for the dominant $+0.000361$ objective shift (with smaller $s$ and $\xi$ repair contributions of $\approx 1.6 \times 10^{-9}$ and $\approx 8.0 \times 10^{-12}$), matching \texttt{gsvm2rl11\_sol1.sol.gz} at displayed precision; its true all-row maximum raw violation is $3.638 \times 10^{-12}$ across 452 linking rows (including \texttt{R1482}, where $u_{483} \approx 3.638 \times 10^{-12}$ and $s_{483} = 0$, exceeding the hinge-row maximum $4.486 \times 10^{-14}$), which exact repair $s_j = |u_j|$ eliminates. On \texttt{gsvm2rl9\_sol1.sol.gz}, two $z$ entries are fractional ($\le 9.8 \times 10^{-9}$) and direct exact-$\Q$ repair is feasible. On \texttt{gsvm2rl12\_sol1.sol.gz}, direct repair fails the exact bound $\xi_{320} \le 2$ by $\approx 7.4 \times 10^{-16}$ (reported explicitly as \emph{No} by both verifiers; raw $s_{225} < 0$ also has a variable-bound violation of $9.948 \times 10^{-33}$). On \texttt{gsvm2rl12\_sol2.sol.gz}, direct exact-$\Q$ repair is feasible at exact decimal expansion $21.9038563587\dots$ (strictly ceiled to $21.903857$ in \texttt{data/summary.tsv}); we note transparently that the MIPLIB web page displays an unexplained ``Exact'' value of $59.57$ for this file.
+\paragraph{Exact-$\Q$ audit of all five official MIPLIB~2017 solutions.}
+Table~\ref{tab:solutions} records exact rational residuals on all five official MIPLIB~2017 solution files. Notably, our exact-$\Q$ optimality proof on \texttt{gsvm2rl11} resolves the apparent discrepancy between \texttt{gsvm2rl11\_sol2.sol.gz} (raw objective 18,121.637644135) and \texttt{gsvm2rl11\_sol1.sol.gz} (raw objective 18,121.638004781): \texttt{sol2} achieves a lower raw objective dominantly because $z_{216}$ and $z_{225}$ violate binary integrality by up to $8.094 \times 10^{-7}$, with smaller additional contributions from linking-row ($3.638 \times 10^{-12}$) and continuous-variable repair. Once snapped to exact binaries and repaired in exact $\Q$, both MIPLIB solutions strictly exceed the exact rational optimum $\mathrm{OPT}^*$ (\texttt{sol1} by $1.31 \times 10^{-12}$ and \texttt{sol2} by $1.60 \times 10^{-9}$), while our exact-$\Q$ vertex witness achieves $\mathrm{OPT}^*$ identically with zero constraint, bound, or integrality violations.
 
 \begin{table}[htbp]
 \centering
-\caption{Complete exact-$\Q$ primal audit of all five official MIPLIB~2017 \texttt{.sol.gz} files under direct repair ($z$ snapped to $\{0,1\}$, $s_j = |u_j|$, $\xi_i = \max(0, 1 - 100 z_i - (Au)_i - y_i b)$). Max Row Viol.\ is the exact all-row maximum over all $3n$ original MPS constraints (hinge and linking rows). Repaired objectives are strictly ceiled to six decimal places (only \emph{Feas.\ = Yes} rows provide valid primal upper bounds); exact rational numerators, denominators, and bound/integrality violations appear in \texttt{data/solutions.tsv}.}
+\footnotesize
+\caption{Exact-$\Q$ audit of all five official MIPLIB~2017 solution files against unmodified raw \texttt{.mps.gz} files. \emph{Repaired Obj.} is strictly outward-ceiled to six decimal places; \emph{Max Row Viol.} covers all $3n$ hinge and $\ell_1$-linking rows.}
 \label{tab:solutions}
-\scriptsize
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}lrrrcl@{}}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrc>{\raggedright\arraybackslash}p{4.4cm}@{}}
 \toprule
-Official Solution File & Raw Obj. & Repaired Obj. & Max Row Viol. & Feas. & Audit Notes \\
+Solution File & Raw Obj. & Repaired Obj. & Max Row Viol. & Feas. & Notes \\
 \midrule
-\texttt{gsvm2rl9\_sol1.sol.gz}  & 7438.181021170 & 7438.181168 & 7.937e-11 & Yes & 2 frac.\ $z$ ($\le 9.8 \times 10^{-9}$) \\
-\texttt{gsvm2rl11\_sol1.sol.gz} & 18121.638004781 & 18121.638005 & 1.637e-14 & Yes & Exact binary $z$; best exact UB \\
-\texttt{gsvm2rl11\_sol2.sol.gz} & 18121.637644135 & 18121.638005 & 3.638e-12 & Yes & $z_{216}, z_{225}$ ($\le 8.10 \times 10^{-7}$); linking rows \\
-\texttt{gsvm2rl12\_sol1.sol.gz} & 22.120116381 & 22.120117 & 1.090e-15 & No  & $\xi_{320} > 2$ by $\approx 7.4 \times 10^{-16}$ \\
-\texttt{gsvm2rl12\_sol2.sol.gz} & 21.903856359 & 21.903857 & 4.092e-15 & Yes & Exact binary $z$ (MIPLIB Exact: 59.57) \\
+\texttt{gsvm2rl9\_sol1.sol.gz} & 7438.181021170 & 7438.181168 & 7.937e-11 & Yes & Two fractional $z_i$ ($\le 9.8\times 10^{-9}$). \\
+\texttt{gsvm2rl11\_sol1.sol.gz} & 18121.638004781 & 18121.638005 & 1.637e-14 & Yes & Exact binary $z$; $1.31\times 10^{-12}$ above $\mathrm{OPT}^*$. \\
+\texttt{gsvm2rl11\_sol2.sol.gz} & 18121.637644135 & 18121.638005 & 3.638e-12 & Yes & $z_{216}, z_{225}$ fractional ($\le 8.1\times 10^{-7}$). \\
+\texttt{gsvm2rl12\_sol1.sol.gz} & 22.120116381 & 22.120117 & 1.090e-15 & No & Direct repair fails $\xi_{320} \le 2$ by $7.4\times 10^{-16}$. \\
+\texttt{gsvm2rl12\_sol2.sol.gz} & 21.903856359 & 21.903857 & 4.092e-15 & Yes & Exact binary $z$; best exact primal UB. \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Independent Verification, Lean 4 Formalization, and Tamper Testing}
+\section{Independent Verification, Lean 4 Formalization, and Trust Boundary}
 \label{sec:verify}
 
-Table~\ref{tab:pins} pins the raw MIPLIB~2017 SHA-256 digests and summarizes the independent verification chain executed by a single cold command (\texttt{./verify\_all.sh}).
+The entire release is replayed end-to-end by \texttt{./verify\_all.sh} with zero solver dependencies and pinned SHA-256 hashes (Table~\ref{tab:pins}):
 
 \begin{table}[htbp]
 \centering
-\caption{Pinned MIPLIB~2017 raw instance SHA-256 hashes and cold solver-free replay times across Verifier~A (C++20/GMP \texttt{-ftrapv}), Verifier~SA (C++20/GMP fatal ASan+UBSan), and Verifier~B (pure Python \texttt{fractions.Fraction}) on Apple M4 Max (macOS~26.4).}
+\footnotesize
+\caption{Raw MIPLIB~2017 \texttt{.mps.gz} SHA-256 prefixes and cold single-instance replay timings on Apple M4 Max.}
 \label{tab:pins}
-\small
-\begin{tabular}{@{}lcccc@{}}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llrrr@{}}
 \toprule
-Instance & Raw \texttt{.mps.gz} SHA-256 (prefix) & Verifier A & Verifier SA & Verifier B \\
+Instance & Raw \texttt{.mps.gz} SHA-256 & Verifier A (GMP) & Verifier SA (ASan/UBSan) & Verifier B (Python) \\
 \midrule
-\texttt{gsvm2rl9}  & \texttt{62ffb54a381be8a7} & 32.9s & 34.9s & 23.1s \\
-\texttt{gsvm2rl11} & \texttt{cb0ac74efdefd93f} & 118.2s & 120.7s & 46.1s \\
+\texttt{gsvm2rl9} & \texttt{62ffb54a381be8a7} & 32.9s & 34.9s & 23.1s \\
+\texttt{gsvm2rl11} & \texttt{cb0ac74efdefd93f} & 7.1s & 35.1s & 23.3s \\
 \texttt{gsvm2rl12} & \texttt{40c0da814fb860cf} & 27.3s & 29.8s & 12.2s \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{itemize}
-  \item \textbf{Dual solver-free exact-$\Q$ verifiers:} \texttt{verify/\allowbreak verify\_\allowbreak gmp.cpp} (C++20, GMP, \texttt{zlib}, built-in SHA-256, zero solver linkage, compiled with \texttt{-ftrapv} and with fatal ASan and UBSan) and \texttt{verify/\allowbreak verify\_\allowbreak py.py} (pure Python standard-library fractions, zero third-party or solver imports) independently parse the raw \texttt{.mps.gz} files, \texttt{.sol.gz} files, pins, and plain-text \texttt{.cert.gz} certificates under identical strict byte, line, and token grammars---LF-only line splitting with at most one trailing CR, printable ASCII plus tab only (rejecting bare CR, control bytes, and non-ASCII bytes), canonical MPS section order (\texttt{NAME} through \texttt{ENDATA}), literal certificate headers with whitespace-only lines rejected, unbounded base-10 integer conversion, trailing gzip bytes rejected, substring-spoofed \texttt{MARKER} columns, unbalanced \texttt{INTORG}/\texttt{INTEND} blocks, extra section-header tokens, mismatched bound arities, underscore or non-base-10 numeric tokens, \texttt{OBJSENSE}, \texttt{RANGES}, RHS objective constants, duplicate row/matrix/pin/solution entries, unknown solution variables, and trailing data after \texttt{ENDATA}---and agree digit-for-digit on every exact rational lower bound, exact rational residual fraction, and repaired objective.
-  \item \textbf{Pure-\texttt{Init} Lean~4.36.0 proof across three distinct kernel implementations:} \texttt{lean/\allowbreak Gsvm2rl.lean} contains 77 theorems (136 top-level declarations; 506 compiled module constants) over pure \texttt{import Init} with \texttt{autoImplicit = false} enforced structurally via \texttt{tomllib} in \texttt{lakefile.toml} (forbidding both table and list-of-tables \texttt{name}/\texttt{value} overrides) and verified in emitted Lake build options (zero Mathlib, zero \texttt{sorry}, zero \texttt{Classical.choice}, axioms strictly within $\{\texttt{propext}, \texttt{Quot.sound}\}$ across all 506 compiled constants enumerated directly from the compiled Lean environment). It passes four verification stages spanning three distinct kernel implementations: \texttt{lake --wfail build} and fresh kernel replay \texttt{lake env leanchecker --fresh} (Lean~4's kernel), plus independent Rust kernels \texttt{nanoda\_\allowbreak bin} and \texttt{con-ron --verified}, with canonical Merkle-AST pins in \texttt{lean/\allowbreak type\_\allowbreak pins.json} covering every theorem type, reachable definition, inductive type, constructor, and recursor rule, plus complete six-tool inventory enforcement in \texttt{lean/\allowbreak tools.tsv}.
-  \item \textbf{Adversarial tamper suite and exact structured parity guard:} \texttt{audit/\allowbreak tamper.py} executes 252 distinct adversarial tamper cases (462 total verifier-and-guard executions per mode) in both standard and \texttt{-O} Python modes (explicitly propagating \texttt{-O} to Verifier~B), covering MPS/gzip/pin integrity, strict differential byte/line/section parser probes (plus a positive 4,500-digit integer parity probe), linking-row violations, cut soundness, tree topology, leaf weak duality, Lean source/compiled-axiom/\texttt{lakefile.toml} (including list-of-tables overrides)/setup/tools/AST exports, inventory/hygiene, and exact-cell/token-bounded prose parity falsifications. \texttt{audit/\allowbreak guard.py parity} independently recomputes every displayed lower bound, ceiled repaired primal upper bound, gap percentage, and full-pool baseline cell directly from exact rationals and \texttt{data/\allowbreak baselines.tsv} (enforcing \texttt{zg\_mip\_rows = zg\_cuts} and zero full-pool violations), checking exact cell-by-cell equality and exact table row counts, complete five-solution inventories and exact rational residuals, external literature references, Lean and tamper counts, Table~\ref{tab:pins} timings, and token-bounded prose claims across \texttt{data/\allowbreak summary.tsv}, \texttt{data/\allowbreak solutions.tsv}, \texttt{data/\allowbreak baselines.tsv}, \texttt{README.md}, \texttt{paper/\allowbreak main.tex}, and structured extraction of \texttt{paper/\allowbreak main.pdf}.
+  \item \textbf{Dual solver-free exact-$\Q$ verifiers:} Verifier~A (\texttt{verify/\allowbreak verify\_\allowbreak gmp.cpp}, C++20 + GMP + zlib compiled with \texttt{-O2} \texttt{-Wall} \texttt{-Wextra} \texttt{-Werror} \texttt{-fno-fast-math} \texttt{-ftrapv}), Verifier~SA (same under fatal AddressSanitizer and UndefinedBehaviorSanitizer), and Verifier~B (\texttt{verify/\allowbreak verify\_\allowbreak py.py}, pure Python standard-library exact integer and \texttt{fractions.\allowbreak Fraction} arithmetic). Verifiers~A/SA and~B use separate languages, parsers, and exact-arithmetic engines while checking the same \texttt{v1}/\texttt{v2} certificate formats and leaf rules (their agreement checks implementation and arithmetic fidelity rather than ruling out a shared format-level specification error, which is instead addressed by the Lean~4 soundness proofs). Both enforce strict ASCII grammar, \texttt{MAX\_\allowbreak NUM\_\allowbreak TOKEN\_\allowbreak LEN=256}, bounded rational error formatting, and strict \texttt{--pins} (rejecting combined \texttt{--pins} and \texttt{--allow-\allowbreak unpinned}), and emit JSON receipts identical in all mathematical and audit fields (excluding the \texttt{verifier} implementation identifier).
+  \item \textbf{Pure-\texttt{Init} Lean~4.36.0 formalization (4 passes / 3 kernels):} \texttt{lean/\allowbreak Gsvm2rl.lean} contains 151 theorems (263 top-level declarations; 867 compiled module constants) using \texttt{import Init} only, strict compiler flags (\texttt{-DwarningAsError=true} and \texttt{-DautoImplicit=false}), zero \texttt{sorry}, zero \texttt{Classical.choice}, and axioms strictly within $\{\texttt{propext}, \texttt{Quot.sound}\}$. For v1 it proves end-to-end 1-fold cut/disjunction/$\kappa$-scaling certificate-tree soundness (\texttt{cert\_\allowbreak tree\_\allowbreak global\_\allowbreak bound}). For v2 it proves the component inequalities and composes them end-to-end via \texttt{V2LeafCert} and \texttt{V2BoxCertTree} in \texttt{v2\_\allowbreak root\_\allowbreak box\_\allowbreak sound}, \texttt{v2\_\allowbreak env\_\allowbreak leaf\_\allowbreak sound}, \texttt{v2\_\allowbreak inc\_\allowbreak leaf\_\allowbreak sound}, \texttt{v2\_\allowbreak infeas\_\allowbreak leaf\_\allowbreak sound}, \texttt{v2\_\allowbreak leaf\_\allowbreak cert\_\allowbreak sound}, and \texttt{v2\_\allowbreak box\_\allowbreak cert\_\allowbreak tree\_\allowbreak global\_\allowbreak bound}, together with a concrete v2 toy optimality witness (\texttt{box\_\allowbreak toy\_\allowbreak optimal}) whose leaves are closed by the composed envelope, incumbent-cell, and domain-infeasibility rules, plus a negative unabsorbed-residual counterexample. It passes \texttt{lake --wfail build}, \texttt{lake env leanchecker --fresh}, \texttt{nanoda\_\allowbreak bin}, and \texttt{con-ron --verified} with Merkle-AST pins in \texttt{lean/\allowbreak type\_\allowbreak pins.json}.
+  \item \textbf{Adversarial tamper suite and structured parity guard:} \texttt{audit/\allowbreak tamper.py} executes 305 distinct adversarial tamper cases (601 total verifier-and-guard executions per mode) in both standard and \texttt{-O} Python modes, covering v1 and v2 certificate mutations (box-partition gaps and overlaps, rank-residual omission, convex-envelope slope caps, incumbent-cell violations, rounding shortfalls, CLI flag rejection, and token-length overflow), Lean kernel/source/AST tampering, and structured parity falsifications. \texttt{audit/\allowbreak guard.py parity} verifies verifier-to-verifier agreement on all mathematical and audit fields, TSV/summary/solution/baseline consistency, \texttt{v2\_\allowbreak box} leaf distributions and exact residual parameters, \texttt{CITATION.cff} author/ORCID/version metadata, all structured tables, and key prose numerical tokens across \texttt{README.md}, \texttt{paper/\allowbreak main.tex}, and extracted \texttt{paper/\allowbreak main.pdf} text (including the exact 50/45-digit $\mathrm{OPT}^*$ fraction, live-tested under both PDFKit and Poppler \texttt{pdftotext -layout}).
 \end{itemize}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Honest trust-boundary decomposition for \texttt{gsvm2rl-svm-bounds} v2.0.0.}
+\label{tab:trust}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{6.2cm}>{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+Layer & Formally / Numerically Checked & Remaining Trusted Computing Base \\
+\midrule
+Generic math theory (\texttt{lean/\allowbreak Gsvm2rl.lean}) & Machine-checked end-to-end generic v1 \& v2 certificate soundness theorems and concrete toy witnesses in Lean~4.36.0 (151 theorems, 4 passes / 3 independent kernels, axioms $\subseteq \{\texttt{propext}, \texttt{Quot.sound}\}$). & Lean~4 kernel, \texttt{nanoda\_\allowbreak bin}, \texttt{con-ron}, and fidelity of Lean's \texttt{SVMInstance} spec to MPS~\eqref{eq:obj}--\eqref{eq:dom}. \\
+Concrete instance certificates (\texttt{certs/\allowbreak *.cert.gz}) & Numerically replayed in exact $\Q$ directly from pinned raw \texttt{.mps.gz} by separate C++20/GMP (A, SA) and pure-Python (B) verifiers checking the same v1/v2 formats. & Correspondence between executable C++/Python verifier code and Lean theorems; C++ compiler, GMP, zlib, Python runtime, OS/hardware. \\
+Published artifacts \& tables & Checked by \texttt{audit/\allowbreak guard.py}, \texttt{audit/\allowbreak tamper.py} (305 distinct cases), deterministic Tectonic build, and \texttt{MANIFEST.sha256}. & External literature figures cited from MIPLIB~2017 and Huang et al.~\cite{huang2026llm4mip}; external search-generator provenance timings. \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{thebibliography}{9}\raggedright
 
@@ -229,8 +246,7 @@ Instance & Raw \texttt{.mps.gz} SHA-256 (prefix) & Verifier A & Verifier SA & Ve
 M.~Baldomero-Naranjo, L.~I.~Mart\'{\i}nez-Merino, and A.~M.~Rodr\'{\i}guez-Ch\'{\i}a.
 Tightening big Ms in integer programming formulations for support vector machines with ramp loss.
 \emph{European Journal of Operational Research}, 286(1):84--100, 2020.
-\href{https://doi.org/10.1016/j.ejor.2020.03.023}{doi:10.1016/j.ejor.2020.03.023}
-(repository preprint arXiv:2403.07736, 2024).
+\href{https://doi.org/10.1016/j.ejor.2020.03.023}{doi:10.1016/j.ejor.2020.03.023}.
 
 \bibitem{belotti2016indicator}
 P.~Belotti, P.~Bonami, M.~Fischetti, A.~Lodi, M.~Monaci, A.~Nogales-G\'omez, and D.~Salvagnin.
@@ -265,14 +281,13 @@ In \emph{14th INFORMS Computing Society Conference}, pp.~226--235, 2015.
 \bibitem{huang2026llm4mip}
 Y.~Huang, W.~Gao, D.~Ge, M.~Udell, and Y.~Ye.
 How much can large language models help solve MIPs?
-arXiv:2611.38194, 2026. Public benchmark catalogue and instance summary records: \href{https://llm4mip.github.io/instances/}{llm4mip.github.io/instances/}.
+arXiv:2611.38194, 2026. Public benchmark catalogue: \href{https://llm4mip.github.io/instances/}{llm4mip.github.io/instances/}.
 
 \bibitem{santana2025cbc}
 \'I.~Santana, B.~Serrano, M.~Schiffer, and T.~Vidal.
 Support vector machines with the hard-margin loss: optimal training via combinatorial Benders' cuts.
 \emph{Journal of Global Optimization}, 92(1):205--225, 2025.
-\href{https://doi.org/10.1007/s10898-025-01483-8}{doi:10.1007/s10898-025-01483-8}
-(preprint arXiv:2207.07690, 2022).
+\href{https://doi.org/10.1007/s10898-025-01483-8}{doi:10.1007/s10898-025-01483-8}.
 
 \end{thebibliography}
 

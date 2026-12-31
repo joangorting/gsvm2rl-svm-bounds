@@ -34,4 +34,4 @@ lake env leanexport Gsvm2rl -- $(awk '/^theorem / {print "Gsvm2rl."$2}' Gsvm2rl.
 python3 -IB "$root/audit/guard.py" export . "$root"
 nanoda_bin nanoda.json >nano.log
 tail -1 nano.log
-con-ron --verified --jobs=2 core.ndjson
+con-ron --verified --jobs="${LEAN_NUM_THREADS:-2}" core.ndjson

@@ -3,7 +3,7 @@ set -euo pipefail
 out=$1
 mode=${2:-full}
 cxx=${CXX:-clang++}
-flags=(-std=c++20 -O2 -Wall -Wextra -Werror)
+flags=(-std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math)
 gmp_inc=()
 gmp_link=()
 

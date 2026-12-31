@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-export SOURCE_DATE_EPOCH=1798588800 TZ=UTC
+export SOURCE_DATE_EPOCH=1798675200 TZ=UTC
 tectonic --version | grep -Fx 'Tectonic 0.17.0'
 for n in 1 2; do
     dest="$1/print$n"

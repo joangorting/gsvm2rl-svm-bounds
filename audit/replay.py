@@ -54,24 +54,33 @@ def main():
         sol_args = [str(data_dir / sf) for sf in sol_files]
         for v in verifiers:
             if v == "A":
-                cmd = [str(out_dir / "A"), str(mps), str(cert), str(pins), *sol_args]
+                cmd = [str(out_dir / "A"), str(mps), str(cert), "--pins", str(pins), *sol_args]
             elif v == "SA":
-                cmd = [str(out_dir / "SA"), str(mps), str(cert), str(pins), *sol_args]
+                cmd = [str(out_dir / "SA"), str(mps), str(cert), "--pins", str(pins), *sol_args]
             elif v == "B":
-                cmd = [sys.executable, *py_flags, str(root / "verify" / "verify_py.py"), str(mps), str(cert), str(pins), *sol_args]
+                cmd = [sys.executable, *py_flags, str(root / "verify" / "verify_py.py"), str(mps), str(cert), "--pins", str(pins), *sol_args]
             else:
                 raise ValueError(f"Unknown verifier {v}")
             res = run_cmd(cmd)
             out_file = out_dir / f"replay_{v}_{name}.json"
             out_file.write_text(json.dumps(res, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             lb_q = Fraction(int(res["global_lb_num"]), int(res["global_lb_den"]))
-            lhs_q = Fraction(int(res["min_sol_lhs_num"]), int(res["min_sol_lhs_den"]))
-            print(
-                f"[REPLAY {v:2s}] {name}: exact_Q_floor6={floor_dec(lb_q, 6)} "
-                f"({res['leaves']} leaves, {res['cuts']} cuts, "
-                f"min_lhs_floor9={floor_dec(lhs_q, 9)})",
-                flush=True,
-            )
+            if res.get("cert_format") == "v2_box":
+                opt_tag = "EXACT_OPT (gap=0/1)" if res.get("exact_optimal") else f"gap={res['gap_num']}/{res['gap_den']}"
+                lc = res["leaf_counts"]
+                print(
+                    f"[REPLAY {v:2s}] {name}: exact_Q_floor6={floor_dec(lb_q, 6)} "
+                    f"({res['leaves']} leaves: env={lc['env']} inc={lc['inc']} infeas={lc['infeas']}, {opt_tag})",
+                    flush=True,
+                )
+            else:
+                lhs_q = Fraction(int(res["min_sol_lhs_num"]), int(res["min_sol_lhs_den"]))
+                print(
+                    f"[REPLAY {v:2s}] {name}: exact_Q_floor6={floor_dec(lb_q, 6)} "
+                    f"({res['leaves']} leaves, {res['cuts']} cuts, "
+                    f"min_lhs_floor9={floor_dec(lhs_q, 9)})",
+                    flush=True,
+                )
 
 
 if __name__ == "__main__":
